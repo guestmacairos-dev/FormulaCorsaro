@@ -189,14 +189,25 @@ const GP = (() => {
   // ---------- home ----------
   const F1SVG = `<svg width="260" height="200" viewBox="0 0 260 200"><g fill="none" stroke="#e10600" stroke-width="10" stroke-linecap="round"><path d="M20 150 L120 40 L240 40"/><path d="M60 170 L150 70 L240 70"/><path d="M100 190 L180 100 L240 100"/></g></svg>`;
   const FBSVG = `<svg width="240" height="220" viewBox="0 0 240 220"><g fill="none" stroke="#22c55e" stroke-width="6"><rect x="30" y="20" width="190" height="180" rx="6"/><line x1="30" y1="110" x2="220" y2="110"/><circle cx="125" cy="110" r="30"/><rect x="80" y="20" width="90" height="36"/><rect x="80" y="164" width="90" height="36"/></g></svg>`;
+  // hover animations for the home menu tiles (CSS in theme.css, "home tile animations")
+  function FX(k) {
+    const R = (n, t) => Array.from({ length: n }, () => t).join("");
+    if (k === "f1") return `<i class="fx" aria-hidden="true"><i class="fl"></i><i class="st">${R(7, "<i></i>")}</i><i class="lm">${R(5, "<i></i>")}</i></i>`;
+    if (k === "fr") { const d = "M18 64C16 44 34 30 56 34L104 44C124 48 136 32 148 20C160 8 186 12 186 34C186 52 172 58 160 66C148 74 128 80 100 78L42 80C28 80 19 74 18 64Z";
+      return `<i class="fx" aria-hidden="true"><svg viewBox="0 0 204 92"><path class="b" pathLength="1000" d="${d}"/><path class="g" pathLength="1000" d="${d}"/><path class="t" pathLength="1000" d="${d}"/></svg></i>`; }
+    if (k === "fb") return `<i class="fx" aria-hidden="true"><i class="pt"></i><svg class="net" viewBox="0 0 36 60"><path d="M2 2H34V58H2" fill="none" stroke="#fff" stroke-width="3"/><path d="M8 2V58M14 2V58M20 2V58M26 2V58M2 10H34M2 18H34M2 26H34M2 34H34M2 42H34M2 50H34" stroke="rgba(255,255,255,.35)" stroke-width="1"/></svg><i class="bx"><i class="by"><svg class="ball" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="#fff" stroke="#0b0f14" stroke-width="1"/><path d="M10 6.2l3 2.2-1.1 3.5H8.1L7 8.4z" fill="#0b0f14"/><path d="M10 1.2V6.2M13 8.4l4.4-1.6M11.9 11.9l2.7 3.9M8.1 11.9l-2.7 3.9M7 8.4L2.6 6.8" stroke="#0b0f14" stroke-width="1"/></svg></i></i><i class="gl">GOAL!</i></i>`;
+    if (k === "pf") return `<i class="fx" aria-hidden="true"><i class="sh"></i><i class="sp">${R(9, "<i></i>")}</i></i>`;
+    return "";
+  }
   function renderHome() {
     const saves = Store.list(), last = saves[0];
-    const mi = (a, k, ico, title, sub, mc, extra, key) => `<button class="mi ${extra || ""}" style="--mc:${mc}" data-a="${a}" ${k ? `data-k="${k}"` : ""}><div class="ico">${ic(ico)}</div><div><b>${title}</b><span>${sub}</span></div>${key ? `<kbd>${key}</kbd>` : ""}</button>`;
+    const fxk = (a, k) => a === "gp:new" ? k : a === "fr:open" ? "fr" : a === "pf:open" ? "pf" : "";
+    const mi = (a, k, ico, title, sub, mc, extra, key) => `<button class="mi ${extra || ""} ${fxk(a, k) ? "fx-" + fxk(a, k) : ""}" style="--mc:${mc}" data-a="${a}" ${k ? `data-k="${k}"` : ""}>${FX(fxk(a, k))}<div class="ico">${ic(ico)}</div><div><b>${title}</b><span>${sub}</span></div>${key ? `<kbd>${key}</kbd>` : ""}</button>`;
     APP().innerHTML = `<div class="home2"><canvas class="show" id="showC"></canvas><div class="speed"></div><div class="shade"></div>
       <div class="wrap2"><div class="logo2"><span class="lamps"><i></i><i></i><i></i><i></i><i></i></span><span class="g">Apex</span><span class="p">ion</span></div>
         <div class="tagl">Formula 1 &nbsp;·&nbsp; Football &nbsp;·&nbsp; Management &amp; racing</div>
         <div class="menu">
-          ${last ? `<button class="mi big" style="--mc:${last.kind === "f1" ? "#e10600" : "#10b981"}" data-a="gp:load" data-id="${last.id}" data-k="${last.kind}"><div class="ico">${ic(last.kind === "f1" ? "car" : "ball")}</div><div><b>Continue</b><span>${U.esc(last.name || "Save")} · ${U.esc(last.sub || "")}</span></div><kbd>ENTER</kbd></button>` : ""}
+          ${last ? `<button class="mi big fx-${last.kind}" style="--mc:${last.kind === "f1" ? "#e10600" : "#10b981"}" data-a="gp:load" data-id="${last.id}" data-k="${last.kind}">${FX(last.kind)}<div class="ico">${ic(last.kind === "f1" ? "car" : "ball")}</div><div><b>Continue</b><span>${U.esc(last.name || "Save")} · ${U.esc(last.sub || "")}</span></div><kbd>ENTER</kbd></button>` : ""}
           ${mi("gp:new", "f1", "car", "Formula 1", "Driver career · Team principal · Fantasy grid, any team 1950–2026", "#e10600", last ? "" : "big", "1")}
           ${mi("fr:open", "", "flag", "Free roam", "41 circuits, every era of car · hot lap · quick race · split-screen", "#f8fafc", "", "2")}
           ${mi("gp:new", "fb", "ball", "Football", "Manage any club in 18 leagues", "#10b981", "", "3")}
@@ -213,6 +224,7 @@ const GP = (() => {
           <div class="credit">F1 data: F1DB (1950–2026). Track heights: F1 timing telemetry (FastF1 / TracingInsights). Football: Transfermarkt-based open datasets. Fonts: Titillium Web, Barlow Condensed (OFL). Icons: Lucide. Not affiliated with F1, FIFA or EA.</div></div></div>
       <div class="badge2"><b>${new Date().getFullYear()} season</b><em>GP${String(new Date().getFullYear()).slice(2)}</em></div></div>`;
     if (GP.Showroom) setTimeout(() => GP.Showroom.mount(document.getElementById("showC"), last), 30);
+    if (GP.Stage) GP.Stage.mount(document.querySelector(".home2"));
   }
   on("gp:snd", () => { settings.uiSound = settings.uiSound === false; saveSettings(); renderHome(); });
   document.addEventListener("keydown", e => { if (!document.querySelector(".home2") || document.getElementById("modal")) return; const k = { Enter: '.mi.big[data-a="gp:load"]', Digit1: '[data-a="gp:new"][data-k="f1"]', Digit2: '[data-a="fr:open"]', Digit3: '[data-a="gp:new"][data-k="fb"]', Digit4: '[data-a="pf:open"]' }[e.code]; const el = k && document.querySelector(k); if (el) { e.preventDefault(); el.click(); } });

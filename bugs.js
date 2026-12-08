@@ -8,7 +8,7 @@
 //   • the Mac app, or anywhere without the online database: kept on this computer.
 // The owner's Bug inbox lists them, and "Share with Claude" packs them (text + screenshots) into one zip to send.
 (() => {
-  const VERSION = "28";
+  const VERSION = "29";
   const U = GP.U, esc = U.esc;
 
   // ---- the last few things that went wrong, so a report carries them ----
@@ -103,10 +103,12 @@
     items.sort((a, b) => (b.at || 0) - (a.at || 0)); render();
   }
   const SEV = { small: "Small", annoying: "Annoying", broken: "Broke the game" };
+  const meEmail = () => { const u = GP.fb && GP.fb.auth && GP.fb.auth.currentUser; return (u && u.email) || "?"; };
+  const ownerList = () => { const o = [].concat(window.GP_OWNER || []); return o.length ? o.join(", ") : "none set"; };
   function render() {
     const open = items.filter(x => x.status !== "fixed"), fixed = items.length - open.length;
     const head = state === "signin" ? `<div class="bug-note">Bug reports are private. Sign in with the owner's Google account to read them. <button class="btn sm pri" data-a="bug:signin">Sign in with Google</button></div>`
-      : state === "notowner" ? `<div class="bug-note">This Google account isn't the game's owner, so it can't read reports. (The owner is set in firebase-config.js.)</div>`
+      : state === "notowner" ? `<div class="bug-note">You're signed in as <b>${esc(meEmail())}</b>, which isn't the owner set in firebase-config.js (<b>${esc(ownerList())}</b>). <button class="btn sm" data-a="bug:switch">Switch Google account</button></div>`
       : state === "denied" ? `<div class="bug-note">The database said no. Check the owner email in the Firestore rules matches this account.</div>`
       : state === "loading" ? `<div class="bug-note">Loading reports…</div>`
       : state === "local" ? `<div class="bug-note">Reports made on this computer.</div>` : "";
@@ -182,6 +184,7 @@
   GP.on("bug:send", send);
   GP.on("bug:inbox", inbox);
   GP.on("bug:signin", () => GP.fb && GP.fb.signIn());
+  GP.on("bug:switch", async () => { if (!GP.fb) return; try { await GP.fb.auth.signOut(); } catch (e) { } GP.fb.signIn(); });
   GP.on("bug:fixed", el => { const x = items[+el.dataset.i]; if (x) setStatus(+el.dataset.i, x.status === "fixed" ? "new" : "fixed"); });
   GP.on("bug:del", el => del(+el.dataset.i));
   GP.on("bug:share", share);

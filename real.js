@@ -449,7 +449,7 @@
       if (vLN.y > .55 && vL.x > 1.85 && vL.x < 2.5 && abs(vL.z) < .12) { su = vec2((vL.x - 1.85) / .65, (.12 - vL.z) / .24); which = 2.; }
       if (vLN.y > .3 && vL.x < -1.98 && vL.y > .7 && abs(vL.z) < .46) { su = vec2((.46 - vL.z) / .92, (vL.x + 2.5) / .5); which = 3.; }
       if (outward && vL.x > 2.45 && abs(vL.z) > .78 && vL.y < .42) { su = vec2((vL.x - 2.45) / .45, (vL.y - .1) / .3); which = 2.; }
-      if (su.x >= 0. && su.x <= 1. && su.y >= 0. && su.y <= 1.) { if (outward && vL.z > 0. && which != 3.) su.x = 1. - su.x;
+      if (su.x >= 0. && su.x <= 1. && su.y >= 0. && su.y <= 1.) { if (outward && vL.z < 0. && which != 3.) su.x = 1. - su.x;
         float a = which < 1.5 ? texture2D(uSp1, su).a : which < 2.5 ? texture2D(uSp2, su).a : texture2D(uSp3, su).a; float L = dot(col, vec3(.3, .59, .11)); col = mix(col, L > .5 ? vec3(.05) : vec3(.96), a * .95); }
     }
     // race number on top of the nose

@@ -492,5 +492,10 @@ body.pf-on{background:radial-gradient(1200px 600px at 80% -10%,rgba(167,139,250,
 .pt-tv .tv-hint{position:absolute;right:20px;bottom:18px;font-size:11px;color:rgba(255,255,255,.55)}
 @keyframes tvIn{from{opacity:0;transform:translate(var(--tx,0),8px)}to{opacity:1}}
 .pt-tv .tv-lower{--tx:-50%}
+.pt-tv .tv-slot{display:contents}
 @media (max-width:900px){.pt-tv .tv-tower{transform:scale(.8);transform-origin:top left}.pt-tv .tv-lower{min-width:0}}
 .pt-wrap.tvmode .f1-fia{left:auto!important;right:24px!important;top:96px!important;bottom:auto!important;transform:none!important}
+/* Settings and Logos & photos sit in the top-right corner of the home screen (always on screen, whatever the window size) */
+.home2 .foot{position:fixed;top:18px;right:22px;margin:0;padding:0;z-index:5;align-items:flex-end}
+.home2 .foot .pill{background:rgba(12,14,20,.72);backdrop-filter:blur(6px)}
+.pt-wrap.tvmode .f1-fia{top:150px!important}

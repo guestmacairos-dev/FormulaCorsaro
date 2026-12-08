@@ -2972,7 +2972,11 @@
       T.shot++; f = T.shot % 5 === 0 ? G.car : best && Math.random() < .75 ? best : T.shot % 3 === 0 ? ord[0] : ord[Math.min(ord.length - 1, Math.floor(Math.random() * Math.min(10, ord.length)))];
       if (best && f === best && Math.random() < .5) { const i = ord.indexOf(best), a = ord[i - 1]; if (a) tvSay(G, pick([`Look at this fight for P${i}. ${TVS(best)} is all over the back of ${TVS(a)}.`, `${TVS(best)} closing right in on ${TVS(a)}. Less than a second between them.`, `Here's a good battle. ${TVS(a)} defending from ${TVS(best)}.`])); }
     }
-    if (f !== T.focus) { T.focus = f; T.lowerT = G.clock; T.heli = Math.random() < .22; }
+    if (f !== T.focus) { T.focus = f; T.lowerT = G.clock; T.hs = null; }
+    // the shot: trackside camera, the T-cam on top of the car, or the low chase camera behind it (for a car chasing
+    // another, mostly onboard so you can see who it's attacking)
+    const chasing = prefer == null && T.focus && ord.indexOf(T.focus) > 0 && (ord[ord.indexOf(T.focus) - 1].dist - T.focus.dist) / Math.max(30, T.focus.v || 50) < .9, r = Math.random();
+    T.shotType = chasing ? (r < .45 ? "tcam" : r < .75 ? "chase" : "track") : r < .55 ? "track" : r < .8 ? "tcam" : "chase";
     T.until = G.clock + 7 + Math.random() * 5;
   }
   function tvTick(G, h) {
@@ -3020,21 +3024,37 @@
     const lower = f && G.clock - T.lowerT < 6 ? `<div class="tv-lower" style="--tc:${TVC(f)}"><b>${fi + 1}</b><div><strong>${U.esc(String(TVN(f)).toUpperCase())}</strong><span>${U.esc(String(f === G.car ? (G.opts.look && G.opts.look.name || "") : (f.team || (f.look && f.look.name) || "")).replace(/\b\w/g, m => m.toUpperCase()))}${gapA != null && gapA < 3 ? ` · ${gapA.toFixed(1)}s to ${U.esc(TVAB(ahead))}` : ""}</span></div></div>` : "";
     const B = T.banner && G.clock < T.banner.until ? `<div class="tv-ban ${T.banner.kind}" style="--tc:${T.banner.col || "#e10600"}"><b>${U.esc(T.banner.title)}</b><span>${U.esc(T.banner.sub || "")}</span></div>` : "";
     const C = T.cap && G.clock < T.cap.until ? `<div class="tv-cap">${U.esc(T.cap.txt)}</div>` : "";
-    el.innerHTML = `<div class="tv-bug"><span class="live">● LIVE</span><b>LAP ${lap}/${L}</b>${G.sc ? `<span class="sc">${G.sc.type}</span>` : ""}</div><div class="tv-tower">${tower}</div>${lower}${B}${C}<div class="tv-hint">📺 TV broadcast · Esc for the menu</div>`;
+    if (!el.dataset.built) { el.dataset.built = 1; el.innerHTML = `<div class="tv-bug"></div><div class="tv-tower"></div><div class="tv-slot lo"></div><div class="tv-slot bn"></div><div class="tv-slot cp"></div><div class="tv-hint">📺 TV broadcast · Esc for the menu</div>`; }
+    // only touch what changed, and keep the same element while the same thing is on screen, so nothing flickers
+    const put = (sel, html, key) => { const n = el.querySelector(sel); if (!n) return; const k = key == null ? html : key; if (n.dataset.k !== String(k)) { n.dataset.k = String(k); n.innerHTML = html; } else if (key != null && n.firstElementChild && html) { const t = document.createElement("div"); t.innerHTML = html; const a = n.firstElementChild, b = t.firstElementChild; if (a && b && a.innerHTML !== b.innerHTML) a.innerHTML = b.innerHTML; } };
+    put(".tv-bug", `<span class="live">● LIVE</span><b>LAP ${lap}/${L}</b>${G.sc ? `<span class="sc">${G.sc.type}</span>` : ""}`);
+    put(".tv-tower", tower);
+    put(".tv-slot.lo", lower, lower ? "f:" + (f ? TVAB(f) : "") + ":" + T.lowerT : "");
+    put(".tv-slot.bn", B, B ? "b:" + T.banner.title + T.banner.sub : "");
+    put(".tv-slot.cp", C, C ? "c:" + T.cap.txt : "");
   }
   // the director's camera: the trackside camera nearest ahead of the car in shot, or the helicopter
   function tvCam(G, V, camera, Yf) {
     const T = G.tv, f = T.focus || G.car, len = G.tr.len, d = ((f.dist % len) + len) % len, fy = Yf ? Yf(f.x, f.y) : 0;
-    if (T.heli) {
-      const a = G.clock * .05, r = 34; camera.position.set(f.x - Math.cos(f.h) * 18 + Math.cos(a) * r * .5, fy + 26, f.y - Math.sin(f.h) * 18 + Math.sin(a) * r * .5);
-      camera.fov = 38; camera.lookAt(f.x + Math.cos(f.h) * 6, fy, f.y + Math.sin(f.h) * 6); return;
+    // a smoothed heading, so onboard shots don't twitch
+    if (T.hs == null) T.hs = f.h; let dh = f.h - T.hs; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI; T.hs += dh * .18;
+    const hx = Math.cos(T.hs), hz = Math.sin(T.hs), st = T.shotType || "track";
+    if (st === "tcam") { // the T-cam above the airbox, looking down the road
+      camera.position.set(f.x - hx * .35, fy + 1.32, f.y - hz * .35); camera.fov = 66;
+      camera.lookAt(f.x + hx * 24, fy + .55, f.y + hz * 24); return;
+    }
+    if (st === "chase") { // low and close behind, like the rear-facing broadcast shots but from behind
+      camera.position.set(f.x - hx * 7.5, fy + 2.3, f.y - hz * 7.5); camera.fov = 52;
+      camera.lookAt(f.x + hx * 4, fy + .6, f.y + hz * 4); return;
     }
     const S = tvSpots(G); let best = S[0], bd = 1e9;
     S.forEach(q => { let g = q.d - d; if (g < -len / 2) g += len; if (g > len / 2) g -= len; const sc = g > -25 ? g + 25 : 1e8; if (sc < bd) { bd = sc; best = q; } });
+    if (bd > 190) { camera.position.set(f.x - hx * 7.5, fy + 2.3, f.y - hz * 7.5); camera.fov = 52; camera.lookAt(f.x + hx * 4, fy + .6, f.y + hz * 4); return; }
     if (V.tvCur !== best || V.tvF !== f) { V.tvCur = best; V.tvF = f; V.tvLook = null; }
     camera.position.set(best.x, best.y + (Yf ? Yf(best.x, best.z) : 0), best.z);
     const tgt = new THREE.Vector3(f.x + Math.cos(f.h) * 2, .6 + fy, f.y + Math.sin(f.h) * 2); V.tvLook = V.tvLook ? V.tvLook.lerp(tgt, .35) : tgt; camera.lookAt(V.tvLook);
-    const dist = camera.position.distanceTo(tgt); camera.fov = U.clamp(2 * Math.atan(9 / dist) * 180 / Math.PI, 6, 55);
+    // a long lens, but not so long the picture goes flat: the car fills a good part of the frame with depth around it
+    const dist = camera.position.distanceTo(tgt); camera.fov = U.clamp(2 * Math.atan(11 / dist) * 180 / Math.PI, 17, 52);
   }
   GP.on("trk:tv", () => { if (!G || G.mode !== "race") return; if (G.tv && G.tv.on) tvStop(G); else tvStart(G); resume(); });
 

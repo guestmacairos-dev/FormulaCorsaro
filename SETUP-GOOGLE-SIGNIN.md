@@ -21,7 +21,7 @@ tab. In a private window or on another computer, they just sign in again and the
 1. Go to **Build → Firestore Database → Create database**.
 2. Pick a location (`australia-southeast1` is Sydney), then **Start in production mode**.
 3. Open the **Rules** tab, replace everything with the rules below and click **Publish**. These rules mean each player
-   can only read and write their own save, and only you can read bug reports. Put your own Google email where it
+   can only read and write their own save, and only you can read bug reports and see who's online. Put your own Google email where it
    says `YOUR-EMAIL@gmail.com`:
 
 ```
@@ -41,6 +41,16 @@ service cloud.firestore {
         && request.resource.data.get('shot', '').size() < 700000
         && request.resource.data.status == 'new';
       allow read, update, delete: if request.auth != null && request.auth.token.email == 'YOUR-EMAIL@gmail.com';
+    }
+    // who's playing right now: every player checks in about once a minute; only the owner can see the list
+    match /online/{id} {
+      allow create, update: if request.resource.data.keys().hasOnly(['name', 'signed', 'doing', 'at', 'since', 'v'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.doing is string && request.resource.data.doing.size() <= 80
+        && request.resource.data.at == request.time
+        && (id.matches('^g_[a-z0-9]{16}$') || (request.auth != null && request.auth.uid == id));
+      allow delete: if request.auth != null && (request.auth.uid == id || request.auth.token.email == 'YOUR-EMAIL@gmail.com');
+      allow read: if request.auth != null && request.auth.token.email == 'YOUR-EMAIL@gmail.com';
     }
   }
 }

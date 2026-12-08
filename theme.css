@@ -499,3 +499,11 @@ body.pf-on{background:radial-gradient(1200px 600px at 80% -10%,rgba(167,139,250,
 .home2 .foot{position:fixed;top:18px;right:22px;margin:0;padding:0;z-index:5;align-items:flex-end}
 .home2 .foot .pill{background:rgba(12,14,20,.72);backdrop-filter:blur(6px)}
 .pt-wrap.tvmode .f1-fia{top:150px!important}
+
+/* owner-only: who's playing right now */
+.onl-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.onl-row:last-child{border-bottom:0}
+.onl-dot{width:9px;height:9px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.18);flex:none}
+.onl-doing{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.onl-t{font-size:11.5px;white-space:nowrap}
+.onl-row .tag{font-size:10px;padding:1px 6px;border-radius:6px;background:rgba(255,255,255,.08);margin-left:4px;text-transform:uppercase;letter-spacing:.06em}

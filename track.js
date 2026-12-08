@@ -37,6 +37,17 @@
     const a = tr.pts[lo], b = tr.pts[(lo + 1) % tr.n], seg = tr.cum[lo + 1] - tr.cum[lo] || 1, t = (d - tr.cum[lo]) / seg;
     return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
   }
+  // like at(), but the direction turns smoothly through each point of the track instead of in steps (for the rivals,
+  // so they steer through a corner rather than snapping from one heading to the next)
+  function atSmooth(tr, f) {
+    f = ((f % 1) + 1) % 1; const d = f * tr.len, n = tr.n;
+    let lo = 0, hi = n; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tr.cum[m] <= d) lo = m; else hi = m; }
+    const P = tr.pts, a = P[lo], b = P[(lo + 1) % n], seg = tr.cum[lo + 1] - tr.cum[lo] || 1, t = (d - tr.cum[lo]) / seg;
+    const segA = i => { const p = P[(i + n) % n], q = P[(i + 1) % n]; return Math.atan2(q[1] - p[1], q[0] - p[0]); };
+    const mid = (x, y) => { let dd = y - x; while (dd > Math.PI) dd -= 2 * Math.PI; while (dd < -Math.PI) dd += 2 * Math.PI; return x + dd / 2; };
+    const A = mid(segA(lo - 1), segA(lo)), B = mid(segA(lo), segA(lo + 1)); let dd = B - A; while (dd > Math.PI) dd -= 2 * Math.PI; while (dd < -Math.PI) dd += 2 * Math.PI;
+    return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, ang: A + dd * t };
+  }
   function pathOn(ctx, tr, tx, ty, s) { ctx.beginPath(); tr.pts.forEach(([x, y], i) => i ? ctx.lineTo(tx + x * s, ty + y * s) : ctx.moveTo(tx + x * s, ty + y * s)); ctx.closePath(); }
 
   // ---------- race map ----------
@@ -807,16 +818,21 @@
       else if (bgap < 7) target = Math.min(target, block.v - .4);
     }
     a.passT -= dt; if (a.passT <= 0 && Math.abs(a.laneT) > .5 && !block) a.laneT *= .995;
-    a.lane += U.clamp(a.laneT - a.lane, -dt * 1.6, dt * 1.6); a.lane = U.clamp(a.lane, -HW + 1.4, HW - 1.4);
-    // once the race is on, drive the racing line (their lane is then how far they're off it, to pass or defend)
-    a.rlk = U.clamp((a.rlk || 0) + (G.phase === "run" && !a.pit && !a.dnf ? dt * .35 : -dt * .8), 0, 1);
+    const rlN = rlAt(tr, a.dist);
+    a.lane += U.clamp(a.laneT - a.lane, -dt * 1.6, dt * 1.6); a.lane = U.clamp(a.lane + (a.rlk || 0) * rlN, -HW + 1.4, HW - 1.4) - (a.rlk || 0) * rlN;
+    // once the race is on, drive the racing line (their lane is then how far they're off it, to pass or defend).
+    // Where the car actually is doesn't jump when that switches on: it keeps its line off the grid and drifts across
+    // to the racing line over the next few hundred metres, each car in its own time.
+    { const r0 = a.rlk || 0, abs = a.lane + r0 * rlN, absT = a.laneT + r0 * rlN;
+      a.rlk = U.clamp(r0 + (G.phase === "run" && !a.pit && !a.dnf ? dt * .35 : -dt * .8), 0, 1);
+      if (a.rlk !== r0) { a.lane = abs - a.rlk * rlN; a.laneT = absT - a.rlk * rlN; } }
     const acc = G.m.acc * (a.v < target ? 1 : 0), brk = a.v > target ? G.m.brake : 0, ev = elevOf(tr), grav = ev ? 9.81 * ev.g[idx] : 0;
     a.v = Math.max(0, a.v + (acc - brk - (a.v < target || !brk ? grav : 0)) * dt); if (a.v > target && brk) a.v = Math.max(a.v, target);
     a.dist += a.v * dt; a.spin = (a.spin || 0) + a.v * dt / .37;
     a.ty.w += a.v * dt * G.wearPerM * TY[a.ty.c].r * WEAR_K[G.cfg.wear];
     // the pit-entry line: box if the tyres are done and it isn't the last lap
     const sb = ((before % tr.len) + tr.len) % tr.len, sa = ((a.dist % tr.len) + tr.len) % tr.len, ent = tr.len - PIT.inLen;
-    if (sb < ent && sa >= ent && ((a.ty.w > .72 && a.stops < 2) || aiWrongTyre(a)) && G.laps - (Math.floor(a.dist / tr.len) + 1) >= 1) { pitEnter(G, a, false); placeAI(G, a); return; }
+    if (sb < ent && sa >= ent && ((a.ty.w > .72 && a.stops < 2) || aiWrongTyre(a) || a.fwOff != null) && G.laps - (Math.floor(a.dist / tr.len) + 1) >= 1) { pitEnter(G, a, false); placeAI(G, a); return; }
     // crossing the line: Overtake detection
     if (Math.floor(a.dist / tr.len) > Math.floor(before / tr.len)) {
       const ahead = G.all.filter(o => o !== a && o.dist > a.dist).sort((x, y) => x.dist - y.dist)[0];
@@ -825,9 +841,51 @@
     placeAI(G, a);
     if (a.dist >= G.laps * tr.len && a.fin == null) a.fin = G.raceT - (a.dist - G.laps * tr.len) / Math.max(1, a.v);
   }
-  function placeAI(G, a) { const p = at(G.tr, a.dist / G.tr.len), lat = U.clamp(a.lane + (a.rlk || 0) * rlAt(G.tr, a.dist), -HW + 1.3, HW - 1.3); a.x = p.x - Math.sin(p.ang) * lat; a.y = p.y + Math.cos(p.ang) * lat; a.h = p.ang; }
+  function placeAI(G, a) {
+    const p = atSmooth(G.tr, a.dist / G.tr.len), lat = U.clamp(a.lane + (a.rlk || 0) * rlAt(G.tr, a.dist), -HW + 1.3, HW - 1.3);
+    a.x = p.x - Math.sin(p.ang) * lat; a.y = p.y + Math.cos(p.ang) * lat;
+    // the car points along its actual path: the track's direction plus however fast it's moving across the track
+    if (a.pLat != null && a.pD != null) { const dd = a.dist - a.pD; if (dd > .03) a.yawL = (a.yawL || 0) * .8 + Math.atan2(lat - a.pLat, dd) * .2; else if (dd < -1) a.yawL = 0; }
+    a.pLat = lat; a.pD = a.dist;
+    // how much the car points across the track: small when slow (no 20° swerves off the grid), and it turns in smoothly
+    const ym = Math.min(.35, .04 + Math.max(0, a.v || 0) / 70), yw = U.clamp(a.yawL || 0, -ym, ym), y0 = a.hY == null ? yw : a.hY;
+    if (a.hYt !== G.clock) { a.hYt = G.clock; a.hYp = y0; } // placed again in the same frame (a nudge): no extra turn
+    a.hY = a.hYp + U.clamp(yw - a.hYp, -.02, .02); a.h = p.ang + a.hY;
+  }
   // you and the rivals bump instead of driving through each other
+  // rivals against rivals: side by side they lean on each other and move apart; nose to tail the one behind
+  // has to back off. They never pass through each other.
+  // rivals never drive through each other: side by side they're pushed apart (never through the wall),
+  // nose to tail the one behind is held back. A few passes, so a pack of cars settles in one frame.
+  function aiContacts(G) {
+    const A = G.ai.filter(a => !a.pit && !a.dnf && !a.parked && a.fin == null && !a.hide), tr = G.tr, lim = HW - 1.3, W = 2.2, L = 5.5;
+    const lat = a => a.lane + (a.rlk || 0) * rlAt(tr, a.dist);
+    for (let it = 0; it < 4; it++) {
+      A.sort((a, b) => b.dist - a.dist); let moved = false;
+      for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) {
+        const a = A[i], b = A[j], dd = a.dist - b.dist; if (dd >= L) break;
+        const la = lat(a), lb = lat(b), dl = la - lb; if (Math.abs(dl) >= W) continue;
+        if (Math.abs(dl) / W > dd / L) {
+          const s = Math.sign(dl) || ((i + j) % 2 ? 1 : -1), need = W - Math.abs(dl) + .02;
+          let na = U.clamp(la + s * need / 2, -lim, lim), nb = U.clamp(lb - s * need / 2, -lim, lim);
+          // one of them is against the edge: the other moves the rest of the way
+          const short = W - Math.abs(na - nb); if (short > .01) { if (Math.abs(na) >= lim - .001) nb = U.clamp(nb - s * short, -lim, lim); else na = U.clamp(na + s * short, -lim, lim); }
+          if (Math.abs(na - nb) < W - .05) { b.dist = a.dist - L; b.v = Math.min(b.v, a.v - .3); placeAI(G, b); moved = true; continue; }
+          a.lane += na - la; a.laneT += na - la; b.lane += nb - lb; b.laneT += nb - lb; placeAI(G, a); placeAI(G, b);
+          // rubbing wheels costs a little speed
+          a.v *= .9985; b.v *= .9985;
+        } else {
+          const cl = b.v - a.v;
+          if (G.phase === "run" && cl > 4 && b.fwOff == null) { b.fwD = (b.fwD || 0) + cl * .08; if (b.fwD >= .55) b.fwOff = Math.random() < .5 ? 0 : 1; G.aiBang = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, h: b.h, v: a.v, k: Math.min(1, cl / 12), t: G.clock }; }
+          b.dist = a.dist - L; b.v = Math.min(b.v, a.v - .3); placeAI(G, b);
+        }
+        moved = true;
+      }
+      if (!moved) break;
+    }
+  }
   function contacts(G) {
+    aiContacts(G);
     const c = G.car; if (c.pit) return;
     G.ai.forEach(a => {
       if (a.pit) return;
@@ -1290,7 +1348,7 @@
     if (!V.skipAI) G.ai.forEach((a, i) => {
       const m = V.rivals[i]; let dh = a.h - (a.hPrev == null ? a.h : a.hPrev); while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI; a.hPrev = a.h;
       a.wAng = (a.wAng || 0) + (U.clamp(dh / dtF * CAR.L / Math.max(a.v, 4), -.4, .4) - (a.wAng || 0)) * .3;
-      pose(m, a.x, a.y, a.h, a.v, V.P ? a.wAng : 0, a.slm, a.spin, a.ty.c, G.clock, G.wet); elevCar(m, a.dist, a.x, a.y, a.h, !!a.pit); m.visible = !a.hide && Math.hypot(a.x - c.x, a.y - c.y) < 700;
+      pose(m, a.x, a.y, a.h, a.v, V.P ? a.wAng : 0, a.slm, a.spin, a.ty.c, G.clock, G.wet); elevCar(m, a.dist, a.x, a.y, a.h, !!a.pit); m.visible = !a.hide && Math.hypot(a.x - c.x, a.y - c.y) < 700; if (m.visible && m.userData.lod) lodSet(m, camera); if (V.P) aiWing(V, G, a, m);
       if (V.P) { const ub = m.userData.body, acc = (a.v - (a.vPrev == null ? a.v : a.vPrev)) / dtF; a.vPrev = a.v; ub.rotation.z += (U.clamp(acc * .00085, -.04, .022) - ub.rotation.z) * .15; ub.rotation.x += (U.clamp(-a.v * a.wAng / CAR.L * a.v * .00055, -.03, .03) - ub.rotation.x) * .15; ub.position.y = -.014 * Math.min(1, (a.v / 85) ** 2); }
     });
     if (V.scCar) { const S = G.sc, on = !!(S && S.type === "SC" && !S.gone && G.clock >= S.t0); V.scCar.visible = on;
@@ -1790,6 +1848,38 @@
     u.rw.rotation.z = Math.min(D.rw, .8) * .1;
     if (full && D.rw >= .9 && !L.rw) { save(u.rw); detach(V, G, u.rw); L.rw = 1; }
     if (D.rw === 0 && u.rw.parent !== u.body) { const n = restore(u.rw); u.rw = n; u.flap = n.children.find(x => x.isGroup) || u.flap; }
+  }
+  // a rival's front wing: knocked off in a hard hit (it flies off as debris), a new one fitted at its pit stop
+  function aiWing(V, G, a, m) {
+    const u = m.userData; if (!u.fw) return;
+    if (a.pit && a.pit.ph === "stop") { a.fwOff = null; a.fwD = 0; }
+    u.fw.forEach((F, k) => {
+      const on = F.main.parent === F.grp;
+      if (a.fwOff === k && on) {
+        V.debris = V.debris || []; F.main.updateWorldMatrix(true, false); V.scene.attach(F.main);
+        const vx = Math.cos(a.h) * a.v, vz = Math.sin(a.h) * a.v;
+        V.debris.push({ o: F.main, vx: vx * .55 + (Math.random() - .5) * 6, vy: 2 + Math.random() * 3, vz: vz * .55 + (Math.random() - .5) * 6, wx: (Math.random() - .5) * 12, wy: (Math.random() - .5) * 12, wz: (Math.random() - .5) * 12, rest: false, r: .08 });
+        F.main.visible = true;
+      } else if (a.fwOff !== k && !on) { const n = F.main.clone(); n.position.set(0, 0, 0); n.rotation.set(0, 0, 0); n.visible = !(u.lod && u.lod.far); F.grp.add(n); F.main = n; }
+    });
+    if (G.aiBang && G.aiBang.t !== V.aiBangT) { V.aiBangT = G.aiBang.t; aiShards(V, G.aiBang); }
+  }
+  function aiShards(V, B) {
+    const g = V.shardG || (V.shardG = new THREE.BoxGeometry(.12, .02, .07)), mt = V.shardM || (V.shardM = new THREE.MeshStandardMaterial({ color: 0x18191c, roughness: .4, metalness: .4 }));
+    V.debris = V.debris || [];
+    // keep the track from filling up: the oldest bits that have come to rest are swept away
+    while (V.debris.length > 260) { const k = V.debris.findIndex(d => d.rest && d.o.geometry === g); if (k < 0) break; V.scene.remove(V.debris[k].o); V.debris.splice(k, 1); }
+    for (let i = 0; i < 4 + B.k * 12; i++) {
+      const o = new THREE.Mesh(g, mt); const px = B.x + (Math.random() - .5) * 1.4, pz = B.y + (Math.random() - .5) * 1.4; o.position.set(px, .35 + (V.Y ? V.Y(px, pz) : 0), pz); V.scene.add(o);
+      V.debris.push({ o, vx: Math.cos(B.h) * B.v * .5 + (Math.random() - .5) * 7, vy: 1.5 + Math.random() * 3, vz: Math.sin(B.h) * B.v * .5 + (Math.random() - .5) * 7, wx: (Math.random() - .5) * 20, wy: (Math.random() - .5) * 20, wz: (Math.random() - .5) * 20, rest: false, r: .01 });
+    }
+  }
+  // swap a rival to its simple model when it's far from the camera (and back when it comes close)
+  function lodSet(m, cam) {
+    const u = m.userData, L = u.lod, d2 = m.position.distanceToSquared(cam.position), far = L.far ? d2 > 38 * 38 : d2 > 46 * 46;
+    if (far === L.far) return; L.far = far; L.lo.visible = far; L.hi.visible = !far;
+    u.fw.forEach(F => { if (F.main.parent === F.grp) F.main.visible = !far; }); if (u.rw) u.rw.visible = !far;
+    u.wheels.forEach(w => w.spin.children.forEach(x => { if (x.castShadow !== undefined && x.geometry && x.geometry.type !== "CircleGeometry") x.castShadow = !far; }));
   }
   function poseReal(m, x, y, h, v, steer, slm, spin, tyreC, clock, wet) {
     m.position.set(x, 0, y); m.rotation.y = -h;
@@ -3230,5 +3320,5 @@
   GP.Track_sayTest = name => { if (NV && NB()) { const v = NV.find(x => x.name === name) || NV[0]; NB().postMessage({ type: "say", text: spoken("Radio check. Gap to Verstappen is 1.4s, push now. Box, box, box.", "eng"), voice: v.id, rate: 1.04, pitch: 1, vol: 1, radio: 1, tag: "test" }); return; } try { speechSynthesis.cancel(); const v = voices().find(x => x.name === name) || voices()[0]; const u = new SpeechSynthesisUtterance(spoken("Radio check. Gap to the car ahead is 1.4s, push now. Box, box, box.", "eng")); if (v) { u.voice = v; u.lang = v.lang; } speechSynthesis.speak(u); } catch (e) {} };
   // a screenshot of the race as it is now (for bug reports); "" when there is no race on screen
   const grab = () => new Promise(res => { if (!G || !G.V) return res(""); G.grabCb = res; setTimeout(() => { if (G && G.grabCb === res) { G.grabCb = null; res(""); } }, 900); });
-  GP.Track = { grab, get, at, drawMap, drive, bestLap, carModel, zonesOf, cfgDefaults: CFG_DEF, _test: { step, newCar, nearest, latMax, fia, incident, telView, state: () => G, tick: (dt) => { if (G) { tick(G, dt); if (G) rpRecord(G); } } } };
+  GP.Track = { grab, get, at, drawMap, drive, bestLap, carModel, zonesOf, cfgDefaults: CFG_DEF, _test: { atSmooth, step, newCar, nearest, latMax, fia, incident, telView, state: () => G, tick: (dt) => { if (G) { tick(G, dt); if (G) rpRecord(G); } } } };
 })();

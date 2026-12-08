@@ -492,7 +492,7 @@
     const bin = (b, T) => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new T(u.buffer); };
     const pos = new THREE.BufferAttribute(bin(D.pos, Float32Array), 3), nrm = new THREE.BufferAttribute(bin(D.nrm, Int8Array), 3, true), pm = new THREE.BufferAttribute(bin(D.pm, Uint8Array), 1, true);
     const IA = D.i32 ? Uint32Array : Uint16Array, part = k => { const g = new THREE.BufferGeometry(); g.setAttribute("position", pos); g.setAttribute("normal", nrm); g.setAttribute("pm", pm); g.setIndex(new THREE.BufferAttribute(bin(D[k], IA), 1)); g.computeBoundingBox(); g.computeBoundingSphere(); return g; };
-    return (cache.c26 = { body: part("body"), fwL: part("fwL"), fwR: part("fwR"), flap: part("flap") });
+    return (cache.c26 = { body: part("body"), fwL: part("fwL"), fwR: part("fwR"), flap: part("flap"), lo: D.lo ? part("lo") : null });
   }
   R.f1Car = (col, o = {}) => {
     const C26 = o.classic ? null : car26();
@@ -568,7 +568,9 @@
       return { hub, spin, f };
     });
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 2.4), new THREE.MeshBasicMaterial({ map: R.blobTex(), transparent: true, depthWrite: false, opacity: .55 })); blob.rotation.x = -Math.PI / 2; blob.position.y = .02; g.add(blob);
-    g.userData = { body, fw, rw, flap, wheels, stripeM, rainM, paintM, c26: true };
+    // far away: one simplified mesh instead of the full model (a big saving with 21 rivals on screen), no shadow
+    let lod = null; if (C.lo) { const lo = new THREE.Mesh(C.lo, paintM); lo.visible = false; lo.castShadow = false; body.add(lo); lod = { lo, hi: body.children[0], far: false }; }
+    g.userData = { body, fw, rw, flap, wheels, stripeM, rainM, paintM, c26: true, lod };
     return g;
   }
   const HELM26 = [.42, .78]; // where the driver's head sits in the 2026 car (x, y)

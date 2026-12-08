@@ -5,9 +5,9 @@ GP.Profile = (() => {
   const NATS = [["AU", "Australia"], ["AT", "Austria"], ["BE", "Belgium"], ["BR", "Brazil"], ["CA", "Canada"], ["CN", "China"], ["DK", "Denmark"], ["FI", "Finland"], ["FR", "France"], ["DE", "Germany"], ["GB", "Great Britain"], ["IN", "India"], ["ID", "Indonesia"], ["IE", "Ireland"], ["IT", "Italy"], ["JP", "Japan"], ["KR", "South Korea"], ["MY", "Malaysia"], ["MX", "Mexico"], ["MC", "Monaco"], ["NL", "Netherlands"], ["NZ", "New Zealand"], ["NO", "Norway"], ["PK", "Pakistan"], ["PH", "Philippines"], ["PL", "Poland"], ["PT", "Portugal"], ["SA", "Saudi Arabia"], ["SG", "Singapore"], ["ZA", "South Africa"], ["ES", "Spain"], ["LK", "Sri Lanka"], ["SE", "Sweden"], ["CH", "Switzerland"], ["TH", "Thailand"], ["AE", "UAE"], ["US", "United States"], ["AR", "Argentina"], ["CO", "Colombia"], ["NG", "Nigeria"], ["KE", "Kenya"], ["EG", "Egypt"], ["VN", "Vietnam"], ["FJ", "Fiji"], ["NP", "Nepal"], ["BD", "Bangladesh"]];
   const flag = c => c ? String.fromCodePoint(...[...c.toUpperCase()].map(ch => 0x1F1E6 + ch.charCodeAt(0) - 65)) : "";
   const HPAT = [["solid", "Solid"], ["stripe", "Centre stripe"], ["halo", "Halo ring"], ["chevron", "Chevrons"], ["split", "Split"], ["stars", "Stars"], ["flames", "Flames"]];
-  const LPAT = [[0, "Classic"], [1, "Low sides"], [2, "Sidepods"], [3, "Speed stripes"]];
+  const LPAT = [[0, "Classic"], [1, "Low sides"], [2, "Sidepods"], [3, "Speed stripes"], [4, "Fade"], [5, "Arrow"], [6, "Split"], [7, "Racing stripes"]];
   const CELEB = [["champagne", "Champagne spray"], ["confetti", "Confetti storm"], ["fireworks", "Fireworks"]];
-  const DEF = { name: "", nat: "AU", num: 7, title: "Rookie", helmet: { c1: "#f8fafc", c2: "#e10600", pat: "stripe" }, livery: { c1: "#e10600", c2: "#111318", pat: 1, use: false }, asMe: true, celeb: "champagne", rival: null };
+  const DEF = { name: "", nat: "AU", num: 7, title: "Rookie", helmet: { c1: "#f8fafc", c2: "#e10600", pat: "stripe" }, livery: { c1: "#e10600", c2: "#111318", c3: "#f4f5f7", pat: 1, use: false }, asMe: true, celeb: "champagne", rival: null };
   const SDEF = { races: 0, wins: 0, pods: 0, poles: 0, fl: 0, dnf: 0, laps: 0, pts: 0, best: {}, rivW: 0, rivL: 0, badges: {}, bestStop: null, log: [] };
   const P = () => { const s = GP.settings(); s.profile = Object.assign({}, DEF, s.profile || {}); s.profile.helmet = Object.assign({}, DEF.helmet, s.profile.helmet); s.profile.livery = Object.assign({}, DEF.livery, s.profile.livery); return s.profile; };
   const S = () => { const s = GP.settings(); s.pstats = Object.assign({}, SDEF, s.pstats || {}); return s.pstats; };
@@ -111,7 +111,7 @@ GP.Profile = (() => {
           <div class="pf-cols"><label>Main <input type="color" data-pf="helmet.c1" value="${p.helmet.c1}"></label><label>Design <input type="color" data-pf="helmet.c2" value="${p.helmet.c2}"></label></div>
           ${seg("pat", p.helmet.pat, HPAT, "helmet")}</div>
         <div class="card pf-card"><h3>Livery</h3><div class="pf-car" style="--c1:${p.livery.c1};--c2:${p.livery.c2}"><canvas id="pfCar" width="520" height="150"></canvas></div>
-          <div class="pf-cols"><label>Main <input type="color" data-pf="livery.c1" value="${p.livery.c1}"></label><label>Accent <input type="color" data-pf="livery.c2" value="${p.livery.c2}"></label></div>
+          <div class="pf-cols"><label>Main <input type="color" data-pf="livery.c1" value="${p.livery.c1}"></label><label>Accent <input type="color" data-pf="livery.c2" value="${p.livery.c2}"></label><label>Pinstripe <input type="color" data-pf="livery.c3" value="${p.livery.c3 || "#f4f5f7"}"></label></div>
           ${seg("pat", p.livery.pat, LPAT, "livery")}
           <div class="set-row"><div class="grow"><b>Use my livery in Free roam</b><span>Instead of the team's colours</span></div>${seg("use", p.livery.use, [[true, "On"], [false, "Off"]], "livery")}</div></div>
         <div class="card pf-card"><h3>Rival</h3><p class="dim" style="margin:0 0 10px;font-size:13px">Pick a driver. Whenever they're in your race, they keep score against you, and they'll have something to say about it.</p>
@@ -138,8 +138,13 @@ GP.Profile = (() => {
     x.fillStyle = "#1d2026"; x.fillRect(20, cy - 58, 26, 116); x.fillRect(470, cy - 50, 30, 100);
     x.save(); body(); x.clip(); x.fillStyle = L.c1; x.fillRect(0, 0, W, H); x.fillStyle = L.c2;
     const pt = +L.pat;
-    // the same four patterns the 3D car is painted with (seen from above)
-    if (pt === 1) { x.fillRect(0, cy - 40, 330, 14); x.fillRect(0, cy + 26, 330, 14); x.fillRect(0, 0, 70, H); }
+    // the same patterns the 3D car is painted with (seen from above)
+    const c3 = L.c3 || "#f4f5f7";
+    if (pt === 4) { const gr = x.createLinearGradient(330, 0, 150, 0); gr.addColorStop(0, L.c1); gr.addColorStop(1, L.c2); x.fillStyle = gr; x.fillRect(0, 0, 330, H); x.fillStyle = c3; x.save(); x.translate(240, cy); x.rotate(.25); x.fillRect(-3, -60, 6, 120); x.restore(); }
+    else if (pt === 5) { [-1, 1].forEach(sd => { x.beginPath(); x.moveTo(330, cy + sd * 32); x.lineTo(150, cy + sd * 22); x.lineTo(150, cy + sd * 42); x.closePath(); x.fill(); x.strokeStyle = c3; x.lineWidth = 3; x.stroke(); }); x.fillStyle = c3; x.fillRect(440, 0, 60, H); }
+    else if (pt === 6) { x.fillRect(0, cy - 60, 400, 26); x.fillRect(0, cy + 34, 400, 26); x.fillStyle = c3; x.fillRect(0, cy - 35, 400, 3); x.fillRect(0, cy + 32, 400, 3); x.fillStyle = L.c2; x.fillRect(445, 0, 60, H); }
+    else if (pt === 7) { x.fillStyle = c3; x.fillRect(60, cy - 9, 420, 5); x.fillRect(60, cy + 4, 420, 5); x.fillStyle = L.c2; x.fillRect(450, 0, 60, H); }
+    else if (pt === 1) { x.fillRect(0, cy - 40, 330, 14); x.fillRect(0, cy + 26, 330, 14); x.fillRect(0, 0, 70, H); }
     else if (pt === 2) { x.fillRect(200, cy - 40, 130, 18); x.fillRect(200, cy + 22, 130, 18); x.fillRect(330, cy - 6, 140, 12); }
     else if (pt === 3) { for (let i = 0; i < 9; i++) { x.beginPath(); const sx = 180 + i * 26; x.moveTo(sx, cy - 40); x.lineTo(sx + 10, cy - 40); x.lineTo(sx - 20, cy + 40); x.lineTo(sx - 30, cy + 40); x.fill(); } }
     else { x.fillRect(0, 0, 60, H); x.fillRect(150, cy - 3, 320, 6); }

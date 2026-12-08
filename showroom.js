@@ -22,9 +22,11 @@
     const key = new THREE.SpotLight(0xffffff, 160, 40, .55, .7, 1.4); key.position.set(3.5, 9, 5); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.0004; scene.add(key, key.target);
     const rimR = new THREE.SpotLight(0xff3020, 16, 22, .35, .8, 1.5); rimR.position.set(-7, 6, -5); rimR.target.position.set(0, .6, 0); scene.add(rimR, rimR.target);
     const rimB = new THREE.SpotLight(0x5b8cff, 34, 30, .5, .8, 1.5); rimB.position.set(7, 6, -6); rimB.target.position.set(0, .6, 0); scene.add(rimB, rimB.target);
-    scene.add(new THREE.HemisphereLight(0x9fb3d9, 0x050505, .25));
+    scene.add(new THREE.HemisphereLight(0x9fb3d9, 0x050505, .5));
+    // a soft fill from the front so the glossy paint shows its colour, not just reflections of the dark room
+    const fill = new THREE.SpotLight(0xfff1e6, 70, 30, .7, 1, 1.5); fill.position.set(7, 3.5, 7); fill.target.position.set(0, .5, 0); scene.add(fill, fill.target);
     const col = save && save.kind === "fb" ? "#10b981" : "#e10600";
-    const car = R.f1Car(col, { name: "APEXION", num: new Date().getFullYear() % 100, accent: "#f2f4f8", pat: 1 }); car.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(car);
+    const car = R.f1Car(col, { name: "APEXION", num: new Date().getFullYear() % 100, accent: "#16181d", tri: "#f2f4f8", pat: 7 }); car.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(car);
     // dust in the light
     const N = 260, pos = new Float32Array(N * 3); for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - .5) * 16; pos[i * 3 + 1] = Math.random() * 6; pos[i * 3 + 2] = (Math.random() - .5) * 12; }
     const dg = new THREE.BufferGeometry(); dg.setAttribute("position", new THREE.BufferAttribute(pos, 3));

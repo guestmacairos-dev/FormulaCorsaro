@@ -8,7 +8,7 @@
 //   • the Mac app, or anywhere without the online database: kept on this computer.
 // The owner's Bug inbox lists them, and "Share with Claude" packs them (text + screenshots) into one zip to send.
 (() => {
-  const VERSION = "27";
+  const VERSION = "28";
   const U = GP.U, esc = U.esc;
 
   // ---- the last few things that went wrong, so a report carries them ----

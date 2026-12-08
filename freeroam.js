@@ -15,7 +15,7 @@
   const teams = () => D().seasons[yearOf()].teams;
   const ERA_N = y => y >= 2026 ? "2026 rules: active aero, Overtake Mode" : y >= 2022 ? "ground-effect era" : y >= 2017 ? "wide, high-downforce era" : y >= 2014 ? "turbo-hybrid era" : y >= 2009 ? "V8, DRS from 2011" : y >= 1994 ? "V10s and raised noses" : y >= 1983 ? "turbo era: huge power, little grip" : y >= 1967 ? "wings and wedges, ground effect from 1977" : "front-engined, skinny tyres, drum brakes";
   const calIds = () => D().seasons[YEAR()].cal.map(r => r.c);
-  const look = t => { const L = yearOf() >= 2022 && GP.LIVERY && GP.LIVERY[t.id]; return L ? { col: L.col, accent: L.acc, pat: L.pat, name: t.n } : { col: t.col, name: t.n }; };
+  const look = t => { const L = yearOf() >= 2022 && GP.LIVERY && GP.LIVERY[t.id]; return L ? { col: L.col, accent: L.acc, tri: L.tri, fin: L.fin, pat: L.pat, name: t.n } : { col: t.col, name: t.n }; };
   const cname = id => (D().circuits[id] || {}).n || (TR()[id] || {}).n || id;
   // a little outline of each circuit
   function outline(id) {
@@ -67,7 +67,7 @@
     // your profile: race as yourself (name, number, helmet), and in your own livery if you've switched that on
     const PF = GP.Profile && GP.Profile.get();
     if (PF && PF.asMe && PF.name) { base.driverName = PF.name; base.num = PF.num; } else base.myHelmet = false;
-    if (PF && PF.livery.use) base.look = Object.assign({}, base.look, { col: PF.livery.c1, accent: PF.livery.c2, pat: PF.livery.pat }), base.col = PF.livery.c1;
+    if (PF && PF.livery.use) base.look = Object.assign({}, base.look, { col: PF.livery.c1, accent: PF.livery.c2, tri: PF.livery.c3, pat: PF.livery.pat }), base.col = PF.livery.c1;
     GP.close();
     if (f.mode !== "race") { GP.Track.drive(Object.assign(base, { mode: f.mode === "hot" ? "quali" : "practice", max: 3, onDone: r => { if (r && r.best) GP.toast(`Best lap ${fmtT(r.best)} · ${(r.best / r.opt * 100).toFixed(1)}% of perfect`); open(); } })); return; }
     // quick race: the whole grid, ordered by pace (car and driver), with you where you chose to start

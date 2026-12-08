@@ -21,7 +21,8 @@ tab. In a private window or on another computer, they just sign in again and the
 1. Go to **Build → Firestore Database → Create database**.
 2. Pick a location (`australia-southeast1` is Sydney), then **Start in production mode**.
 3. Open the **Rules** tab, replace everything with the rules below and click **Publish**. These rules mean each player
-   can only read and write their own save:
+   can only read and write their own save, and only you can read bug reports. Put your own Google email where it
+   says `YOUR-EMAIL@gmail.com`:
 
 ```
 rules_version = '2';
@@ -32,6 +33,14 @@ service cloud.firestore {
       match /parts/{part} {
         allow read, write: if request.auth != null && request.auth.uid == uid;
       }
+    }
+    // bug reports: anyone playing can send one; only the owner's Google account can read, tidy or delete them
+    match /bugs/{bug} {
+      allow create: if request.resource.data.keys().hasOnly(['text', 'before', 'sev', 'name', 'ctx', 'errs', 'shot', 'at', 'status'])
+        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 3000
+        && request.resource.data.get('shot', '').size() < 700000
+        && request.resource.data.status == 'new';
+      allow read, update, delete: if request.auth != null && request.auth.token.email == 'YOUR-EMAIL@gmail.com';
     }
   }
 }

@@ -113,18 +113,18 @@
   // Colour schemes of the current-era cars (no logos or sponsors: just the colours and the team's name in text).
   // UI colours elsewhere stay the brighter "graphics" colours, like the TV graphics do.
   const LIVERY = {
-    "mclaren": { col: "#ff8000", acc: "#1b1d22", pat: 1 }, "ferrari": { col: "#d40012", acc: "#16181b", pat: 0 },
-    "red-bull": { col: "#1a2747", acc: "#d6001c", pat: 2 }, "mercedes": { col: "#1f2226", acc: "#c6ccd2", pat: 2 },
-    "aston-martin": { col: "#00574a", acc: "#cddc00", pat: 0 }, "alpine": { col: "#0b4ab8", acc: "#ff7fbf", pat: 1 },
-    "williams": { col: "#0b2b6b", acc: "#00a3e0", pat: 1 }, "racing-bulls": { col: "#f2f3f5", acc: "#1d3fd6", pat: 2 }, "rb": { col: "#f2f3f5", acc: "#1d3fd6", pat: 2 },
-    "haas": { col: "#ededed", acc: "#16181b", pat: 1 }, "audi": { col: "#a3a9af", acc: "#16181b", pat: 2 }, "kick-sauber": { col: "#1b1d1f", acc: "#52e252", pat: 2 },
-    "cadillac": { col: "#16181b", acc: "#e8e8e8", pat: 0 }
+    "mclaren": { col: "#ff8000", acc: "#1b1d22", tri: "#ff8000", pat: 6 }, "ferrari": { col: "#d40012", acc: "#16181b", tri: "#f4f5f7", pat: 7 },
+    "red-bull": { col: "#1a2747", acc: "#d6001c", tri: "#ffc906", pat: 5, fin: "matte" }, "mercedes": { col: "#1f2226", acc: "#c6ccd2", tri: "#00d2be", pat: 4 },
+    "aston-martin": { col: "#00574a", acc: "#0b3d35", tri: "#cddc00", pat: 5 }, "alpine": { col: "#0b4ab8", acc: "#ff7fbf", tri: "#f4f5f7", pat: 4 },
+    "williams": { col: "#0b2b6b", acc: "#00a3e0", tri: "#f4f5f7", pat: 6 }, "racing-bulls": { col: "#f2f3f5", acc: "#1d3fd6", tri: "#e30613", pat: 6 }, "rb": { col: "#f2f3f5", acc: "#1d3fd6", tri: "#e30613", pat: 6 },
+    "haas": { col: "#ededed", acc: "#16181b", tri: "#d40012", pat: 6 }, "audi": { col: "#a3a9af", acc: "#16181b", tri: "#d00e1c", pat: 5 }, "kick-sauber": { col: "#1b1d1f", acc: "#52e252", tri: "#52e252", pat: 4 },
+    "cadillac": { col: "#16181b", acc: "#e8e8e8", tri: "#c9a227", pat: 7 }
   };
   GP.LIVERY = LIVERY;
   function carLook(st, t) {
     if (!t) return {};
     const name = String(t.n || "").replace(/\s+'\d\d$/, ""), y = t.year || st.year, L = !t.cusCol && y >= 2022 && LIVERY[t.src || t.id];
-    return L ? { col: L.col, accent: L.acc, pat: L.pat, name } : { col: t.col, pat: st.teams.indexOf(t), name };
+    return L ? { col: L.col, accent: L.acc, tri: L.tri, fin: L.fin, pat: L.pat, name } : { col: t.col, pat: st.teams.indexOf(t), name };
   }
   function teamFromData(year, t, fantasy) {
     return {
@@ -624,8 +624,9 @@
     { id: "stand", label: "Standings", ic: "📊", a: "f1:go" }, { id: "cal", label: "Calendar", ic: "🗓️", a: "f1:go" },
     { id: "me", label: st.mode === "team" ? "Your team" : "Your career", ic: st.mode === "team" ? "🔧" : "🪖", a: "f1:go" },
     { id: "drivers", label: st.mode === "team" ? "Driver market" : "Drivers", ic: "👥", a: "f1:go" },
-    { id: "jr", label: "Juniors (F2/F3)", ic: "🌱", a: "f1:go" }, { id: "teams", label: "Teams & cars", ic: "🏎️", a: "f1:go" }, "-",
-    { id: "freeroam", label: "Free roam", ic: "🏁", a: "fr:open" }, { id: "settings", label: "Settings", ic: "⚙️", a: "f1:go" }, { id: "hist", label: "Save history", ic: "🏆", a: "f1:go" }, { id: "ency", label: "F1 history 1950–" + nowYear(), ic: "📚", a: "f1:go" }
+    { id: "settings", label: "Settings", ic: "⚙️", a: "f1:go" }, "-",
+    { id: "teams", label: "Teams & cars", ic: "🏎️", a: "f1:go", more: 1 }, { id: "jr", label: "Juniors (F2/F3)", ic: "🌱", a: "f1:go", more: 1 },
+    { id: "hist", label: "Save history", ic: "🏆", a: "f1:go", more: 1 }, { id: "ency", label: "F1 history 1950–" + nowYear(), ic: "📚", a: "f1:go", more: 1 }, { id: "freeroam", label: "Free roam", ic: "🏁", a: "fr:open", more: 1 }
   ];
   let page = "home", sub = {};
   function render() {
@@ -982,12 +983,14 @@
       <div class="muted" style="margin-bottom:14px">You race the whole field wheel to wheel in 3D, with 2026 rules: Straight Line Mode in the blue zones, Overtake Mode when you're within a second at the line, a battery to manage, tyre wear and pit stops. The race is shortened so it's playable; gaps are scaled up for the full ${r.laps}-lap result.</div>
       ${mine.length > 1 ? `<h3>Who are you driving?</h3><div class="row wrap" style="margin-bottom:14px">${mine.map(id => `<button class="btn sm ${racePick.d === id ? "pri" : ""}" data-a="f1:racedrv" data-d="${id}">${esc(dname(st, id))} · P${grid.find(g => g.d === id).pos}</button>`).join("")}</div><div class="dim" style="font-size:12.5px;margin:-6px 0 14px">Your other car is driven by the sim.</div>` : ""}
       <h3>Race length</h3><div class="row wrap" style="margin-bottom:16px">${[[3, "3 laps"], [5, "5 laps"], [10, "10 laps"], [.25, "25%"], [.5, "50%"], [1, "Full distance"]].map(([n, l]) => `<button class="btn sm ${racePick.laps === n ? "pri" : ""}" data-a="f1:racelaps" data-k="${n}">${l} <span class="dim">${lapsOf(n)} laps</span></button>`).join("")}</div>
-      <button class="btn pri" data-a="f1:racego">Start on the grid ›</button>`);
+      <button class="btn pri" data-a="f1:racego">Start on the grid ›</button><button class="btn" data-a="f1:racetv" title="The game drives your car; you watch it like a TV broadcast, with commentary">📺 Watch on TV</button>`);
   }
   GP.on("f1:racepick", el => { racePick.sprint = !!(el && el.dataset.k === "sprint"); openRacePick(); });
   GP.on("f1:racedrv", el => { racePick.d = el.dataset.d; openRacePick(); });
   GP.on("f1:racelaps", el => { racePick.laps = +el.dataset.k; openRacePick(); });
+  GP.on("f1:racetv", () => { racePick.tv = true; const b = document.querySelector('[data-a="f1:racego"]'); if (b) b.click(); });
   GP.on("f1:racego", () => {
+    const tvOn = !!racePick.tv; racePick.tv = false;
     const st = S(), w = wk(st), R = prepRace(st, racePick.sprint), r = R.r, me = racePick.d;
     const lapsN = racePick.laps < 1.5 ? Math.max(2, Math.round(r.laps * racePick.laps)) : Math.min(racePick.laps, r.laps);
     const grid = R.grid.map(g => {
@@ -999,7 +1002,7 @@
     const t = teamOf(st, me) || team(st, st.me.team);
     GP.close();
     GP.Track.drive({ mode: "race", circuit: r.c, lenKm: r.len, car: t.car, col: t.col, num: (st.drv[me] || {}).num, pat: st.teams.indexOf(t), look: carLook(st, t), boxI: st.teams.indexOf(t), driverName: dname(st, me), title: `${r.gp} ${R.sprint ? "Sprint" : "Grand Prix"}`, wet: rainingAt(R, 0), weather: R.rain && R.rain.from > 0 ? "dyn" : undefined, formation: !R.sprint, diff: st.diff,
-      laps: lapsN, fullLaps: r.laps, tyre: R.sprint ? (w.tyres[me] || "M") : (w.tyres[me] || "M"), grid, neutral: neutralOf(st),
+      laps: lapsN, fullLaps: r.laps, broadcast: tvOn, tyre: R.sprint ? (w.tyres[me] || "M") : (w.tyres[me] || "M"), grid, neutral: neutralOf(st),
       onDone: res => { if (res) applyDrivenRace(st, R, res); } });
   });
   function applyDrivenRace(st, R, res) {
@@ -1239,7 +1242,7 @@
   // ---------- new game wizard ----------
   let wz = null;
   function wizard() {
-    wz = { step: 0, mode: "team", grid: "real", year: nowYear(), entries: [], teamPick: null, own: { n: "", col: "#7c3aed", eng: "" }, drv: { n: "", nat: "AU", num: 7 }, addYear: 2004, today: true };
+    wz = { step: 0, mode: "driver", grid: "real", year: nowYear(), entries: [], teamPick: null, own: { n: "", col: "#7c3aed", eng: "" }, drv: { n: "", nat: "AU", num: 7 }, addYear: 2004, today: false }; // a new career starts at round 1 (jumping in at today's round is still offered)
     drawWizard();
   }
   const ERAS = [["all", "All"], [2020, "2020s"], [2010, "2010s"], [2000, "2000s"], [1990, "1990s"], [1980, "1980s"], [1970, "1970s"], [1960, "1960s"], [1950, "1950s"], ["jr", "F2 / F3 juniors"]];
@@ -1345,8 +1348,7 @@
           <div class="row wrap" style="margin-top:12px;gap:8px"><span class="lbl" style="margin:0">Starting level</span><div class="seg">${[[74, "Rookie · 74"], [80, "Experienced · 80"], [86, "Established star · 86"]].map(([v, n]) => `<button class="${(st.lvl || 74) === v ? "on" : ""}" data-a="f1w:lvl" data-v="${v}">${n}</button>`).join("")}</div></div>
           <div class="muted" style="margin-top:8px;font-size:12.5px">A rookie in a top car is a big ask: your teammate sets the bar, and the team's patience depends on how you do against them.</div>`;
       }
-      h += `<div class="row" style="margin-top:16px;align-items:flex-start;gap:24px"><div><div class="lbl">Save name</div><input data-wz="save" value="${esc(st.saveName || "")}" placeholder="${st.mode === "team" ? "My team" : "My career"}" maxlength="30"></div>
-          <div><div class="lbl">Difficulty</div>${GP.diffPicker(st.diff, "f1w:diff", "f1")}</div></div>
+      h += `<div class="row" style="margin-top:16px;align-items:flex-start;gap:24px"><div><div class="lbl">Difficulty</div>${GP.diffPicker(st.diff, "f1w:diff", "f1")}</div></div>
         <div class="row" style="justify-content:flex-end;margin-top:18px"><button class="btn" data-a="f1w:back">‹ Back</button><button class="btn pri" data-a="f1w:start">Start ›</button></div>`;
     }
     GP.modal(h, "wide");

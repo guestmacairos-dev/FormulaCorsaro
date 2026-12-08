@@ -125,11 +125,18 @@ const GP = (() => {
   function leaveHome() { if (GP.Showroom) GP.Showroom.stop(); }
 
   // ---------- shell for in-game screens ----------
+  let NAVMORE = false, LASTSHELL = null;
   function shell({ title, sub, nav, on, right, body }) {
+    LASTSHELL = { title, sub, nav, on, right, body };
     APP().innerHTML = `<div class="top"><button class="brand disp" data-a="gp:home" title="Back to the main menu">APEX<b>ION</b></button>
       <div class="grow row" style="gap:12px"><div><div style="font-weight:800">${title}</div><div class="dim" style="font-size:12px">${sub || ""}</div></div></div>
       ${right || ""}<span class="tag" title="Saves by itself after every race, match and change">${ic("save")} Saved</span></div>
-      <div class="main"><div class="nav">${nav.map(n => n === "-" ? `<div class="sep"></div>` : `<button data-a="${n.a}" data-id="${n.id}" class="${n.id === on ? "on" : ""}">${n.ic || ""} ${n.label}</button>`).join("")}
+      <div class="main"><div class="nav">${(() => {
+        // the main pages first; the deeper ones (archives, history…) tucked under "More" so the list stays short
+        const btn = n => n === "-" ? `<div class="sep"></div>` : `<button data-a="${n.a}" data-id="${n.id}" class="${n.id === on ? "on" : ""}">${n.ic || ""} ${n.label}</button>`;
+        const main = nav.filter(n => n === "-" || !n.more), more = nav.filter(n => n !== "-" && n.more), open = more.some(n => n.id === on) || NAVMORE;
+        return main.map(btn).join("") + (more.length ? `<button class="nav-more ${open ? "open" : ""}" data-a="gp:navmore">More <span>${open ? "▴" : "▾"}</span></button>${open ? `<div class="nav-sub">${more.map(btn).join("")}</div>` : ""}` : "");
+      })()}
       <div class="grow"></div><button data-a="gp:home">${ic("home")} Main menu</button></div><div class="page" id="page">${body}</div></div>`;
   }
   function modal(html, cls) {
@@ -162,6 +169,7 @@ const GP = (() => {
   const diffPicker = (cur, act, game) => `<div class="row wrap" style="gap:6px">${Object.entries(DIFF).map(([k, d]) => `<button class="btn sm ${(cur || "normal") === k ? "pri" : ""}" data-a="${act}" data-k="${k}" title="${d[game]}">${d.n}</button>`).join("")}</div><div class="dim" style="font-size:12px;margin-top:6px">${DIFF[cur || "normal"][game]}</div>`;
   const actions = {};
   function on(name, fn) { actions[name] = fn; }
+  on("gp:navmore", () => { NAVMORE = !NAVMORE; if (LASTSHELL) shell(LASTSHELL); });
   document.addEventListener("click", e => {
     const el = e.target.closest("[data-a]"); if (!el) return;
     const fn = actions[el.dataset.a]; if (fn) { e.preventDefault(); fn(el, e); }
@@ -217,15 +225,24 @@ const GP = (() => {
           <button class="btn sm ghost" data-a="gp:del" data-id="${s2.id}">Delete</button><button class="btn sm pri" data-a="gp:load" data-id="${s2.id}" data-k="${s2.kind}">Play</button></div>`).join("")}${saves.length > 5 ? `<div class="dim" style="font-size:12px;margin-top:6px">+ ${saves.length - 5} more</div>` : ""}</div>` : ""}
         <div class="foot">
           ${GP.cloud && GP.cloud.google ? `<div class="pill gsign">${GP.cloud.user ? `${ic("user")} <b style="font-size:12px">${U.esc(GP.cloud.user.name)}</b><button class="btn sm ghost" data-a="gp:gout">Sign out</button>` : GP.cloud.signIn ? `<button class="btn sm pri" data-a="gp:gin"><svg width="14" height="14" viewBox="0 0 48 48" style="vertical-align:-2px;margin-right:4px"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Sign in with Google</button>` : ""}</div>` : ""}
-          <div class="pill">Graphics ${[["ultra", "Ultra"], ["high", "High"], ["classic", "Classic"]].map(([k, l]) => `<button class="btn sm ${(settings.gfx || "ultra") === k ? "pri" : "ghost"}" data-a="gp:gfx" data-k="${k}">${l}</button>`).join("")}</div>
-          <div class="pill">Break timer ${[0, 15, 20, 30, 45].map(m => `<button class="btn sm ${settings.breakMin === m ? "pri" : "ghost"}" data-a="gp:break" data-m="${m}">${m ? m + "m" : "Off"}</button>`).join("")}</div>
-          ${bridge() ? "" : `<div class="pill">Your saves <button class="btn sm ghost" data-a="gp:backup">Download save</button><button class="btn sm ghost" data-a="gp:restore">Load save</button>${GP.cloud ? `<span class="dim" style="font-size:11px;margin-left:6px">${U.esc(GP.cloud.status)}</span>` : ""}</div>`}
-          <div class="pill"><button class="btn sm ghost" data-a="img:open">${ic("image")} Logos &amp; photos${GP.IMG ? ` · ${GP.IMG.count()}` : ""}</button>${bridge() && saves.length ? `<button class="btn sm ghost" data-a="gp:folder">Saves folder</button>` : ""}<button class="btn sm ghost" data-a="gp:snd">Menu sounds: ${settings.uiSound === false ? "off" : "on"}</button></div>
-          <div class="credit">F1 data: F1DB (1950–2026). Track heights: F1 timing telemetry (FastF1 / TracingInsights). Football: Transfermarkt-based open datasets. Fonts: Titillium Web, Barlow Condensed (OFL). Icons: Lucide. Not affiliated with F1, FIFA or EA.</div></div></div>
+          <div class="pill"><button class="btn sm ghost" data-a="gp:hset">${ic("gear")} Settings</button><button class="btn sm ghost" data-a="img:open">${ic("image")} Logos &amp; photos${GP.IMG ? ` · ${GP.IMG.count()}` : ""}</button>${GP.cloud && !GP.cloud.google ? `<span class="dim" style="font-size:11px;margin-left:6px">${U.esc(GP.cloud.status)}</span>` : ""}</div></div></div></div>
       <div class="badge2"><b>${new Date().getFullYear()} season</b><em>GP${String(new Date().getFullYear()).slice(2)}</em></div></div>`;
     if (GP.Showroom) setTimeout(() => GP.Showroom.mount(document.getElementById("showC"), last), 30);
     if (GP.Stage) GP.Stage.mount(document.querySelector(".home2"));
+    if (document.querySelector("#modal .hs-modal")) homeSettings();
   }
+  // everything that used to crowd the bottom of the home screen now lives in one Settings window
+  function homeSettings() {
+    modal(`<div class="hs-modal"><h2>Settings</h2>
+      <div class="hs-row"><span class="lbl">Graphics</span><div class="seg">${[["ultra", "Ultra"], ["high", "High"], ["classic", "Classic"]].map(([k, l]) => `<button class="${(settings.gfx || "ultra") === k ? "on" : ""}" data-a="gp:gfx" data-k="${k}">${l}</button>`).join("")}</div></div>
+      <div class="hs-row"><span class="lbl">Break timer</span><div class="seg">${[0, 15, 20, 30, 45].map(m => `<button class="${settings.breakMin === m ? "on" : ""}" data-a="gp:break" data-m="${m}">${m ? m + "m" : "Off"}</button>`).join("")}</div></div>
+      <div class="hs-row"><span class="lbl">Menu sounds</span><div class="seg"><button class="${settings.uiSound !== false ? "on" : ""}" data-a="gp:snd">On</button><button class="${settings.uiSound === false ? "on" : ""}" data-a="gp:snd">Off</button></div></div>
+      ${bridge() ? `<div class="hs-row"><span class="lbl">Your saves</span><button class="btn sm" data-a="gp:folder">Open saves folder</button></div>` : `<div class="hs-row"><span class="lbl">Your saves</span><div class="row" style="gap:6px"><button class="btn sm" data-a="gp:backup">Download save</button><button class="btn sm" data-a="gp:restore">Load save</button></div></div>${GP.cloud ? `<div class="dim" style="font-size:12px;margin-top:-4px">${U.esc(GP.cloud.status)}</div>` : ""}`}
+      <div class="hs-row"><span class="lbl">Bugs</span><div class="row" style="gap:6px"><button class="btn sm" data-a="bug:open">🐞 Report a bug</button><button class="btn sm ghost" data-a="bug:inbox">Bug inbox</button></div></div>
+      <div class="credit" style="margin-top:16px">Modern F1 car: "F1 2026 Release Car" 3D model by Nimaxo (@Nimaxo3d), repainted. Football players: Xbot by Mixamo (via three.js). F1 data: F1DB (1950–2026). Track heights: F1 timing telemetry (FastF1 / TracingInsights). Football: Transfermarkt-based open datasets. Fonts: Titillium Web, Barlow Condensed (OFL). Icons: Lucide. Not affiliated with F1, FIFA or EA.</div>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn pri" data-a="gp:close">Done</button></div></div>`);
+  }
+  on("gp:hset", homeSettings);
   on("gp:snd", () => { settings.uiSound = settings.uiSound === false; saveSettings(); renderHome(); });
   document.addEventListener("keydown", e => { if (!document.querySelector(".home2") || document.getElementById("modal")) return; const k = { Enter: '.mi.big[data-a="gp:load"]', Digit1: '[data-a="gp:new"][data-k="f1"]', Digit2: '[data-a="fr:open"]', Digit3: '[data-a="gp:new"][data-k="fb"]', Digit4: '[data-a="pf:open"]' }[e.code]; const el = k && document.querySelector(k); if (el) { e.preventDefault(); el.click(); } });
   on("gp:new", el => games[el.dataset.k].wizard());

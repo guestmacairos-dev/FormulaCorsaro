@@ -195,11 +195,15 @@
 
   // ---- night lighting: tall light towers along the track ----
   function lightTowers(S, tr, wallOff) {
-    const n = Math.floor(tr.len / 60), pole = new THREE.CylinderGeometry(.25, .35, 22, 6); pole.translate(0, 11, 0);
-    const head = new THREE.BoxGeometry(3.4, 1.2, .6); head.translate(0, 22, 0);
-    const P = new THREE.InstancedMesh(pole, std({ color: 0x6b7280, metalness: .6, roughness: .4 }), n), H = new THREE.InstancedMesh(head, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4dc, emissiveIntensity: 4 }), n), M = new THREE.Matrix4();
-    for (let i = 0; i < n; i++) { const p = GP.Track.at(tr, i / n), sd = i % 2 ? 1 : -1, o = sd * (7.5 + wallOff + 2.5); M.makeRotationY(-p.ang); M.setPosition(p.x - Math.sin(p.ang) * o, 0, p.y + Math.cos(p.ang) * o); P.setMatrixAt(i, M); H.setMatrixAt(i, M); }
-    S.add(P, H);
+    // a tower every 40 m, both sides in turn, each with a bank of lamps and a soft glow round it (like the floodlit
+    // street races, where the track is lit almost as evenly as daytime)
+    const n = Math.floor(tr.len / 40), pole = new THREE.CylinderGeometry(.25, .38, 24, 6); pole.translate(0, 12, 0);
+    const head = new THREE.BoxGeometry(4.2, 1.6, .7); head.translate(0, 24, 0);
+    const glow = new THREE.SphereGeometry(3.4, 12, 8); glow.translate(0, 24, .6);
+    const P = new THREE.InstancedMesh(pole, std({ color: 0x6b7280, metalness: .6, roughness: .4 }), n), H = new THREE.InstancedMesh(head, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4dc, emissiveIntensity: 6 }), n);
+    const Gl = new THREE.InstancedMesh(glow, new THREE.MeshBasicMaterial({ color: 0xffe6b8, transparent: true, opacity: .22, blending: THREE.AdditiveBlending, depthWrite: false }), n), M = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) { const p = GP.Track.at(tr, i / n), sd = i % 2 ? 1 : -1, o = sd * (7.5 + wallOff + 2.5); M.makeRotationY(-p.ang + (sd > 0 ? Math.PI : 0)); M.setPosition(p.x - Math.sin(p.ang) * o, 0, p.y + Math.cos(p.ang) * o); P.setMatrixAt(i, M); H.setMatrixAt(i, M); Gl.setMatrixAt(i, M); }
+    S.add(P, H, Gl);
   }
 
   // ---------- build ----------

@@ -70,6 +70,7 @@
       await load(`https://www.gstatic.com/firebasejs/${V}/firebase-app-compat.js`);
       await Promise.all([load(`https://www.gstatic.com/firebasejs/${V}/firebase-auth-compat.js`), load(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore-compat.js`)]);
       firebase.initializeApp(CFG); auth = firebase.auth(); db = firebase.firestore();
+      GP.fb = { db, auth, signIn: () => C.signIn(), owner: () => { const u = auth.currentUser, O = [].concat(window.GP_OWNER || []).map(x => String(x).toLowerCase()); return !!(u && u.email && O.includes(u.email.toLowerCase())); } };
     } catch (e) { say("Sign-in couldn't load (check your internet)"); return; }
     say("Sign in to keep your progress");
     auth.getRedirectResult().catch(() => { });

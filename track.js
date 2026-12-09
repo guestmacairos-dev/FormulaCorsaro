@@ -809,6 +809,9 @@
     // the tow: close behind another car on a straight you're a bit quicker (the slipstream), which sets up a pass
     if (!form && G.phase === "run" && !G.sc) { let tow = 1e9; G.all.forEach(o => { if (o === a || o.pit) return; const g = o.dist - a.dist; if (g > 4 && g < 40 && Math.abs(LAT(o) - myLat) < 3) tow = Math.min(tow, g); });
       if (tow < 40 && a.prof.v[idx] > G.m.vmax * .9) target *= 1 + .022 * (1 - tow / 40); }
+    // don't drive into the back of anyone: whoever's ahead in your line, you can only close on them as fast as you could stop
+    if (!form) { let fol = null, fg = 1e9; G.all.forEach(o => { if (o === a || o.pit) return; const g = o.dist - a.dist; if (g > 0 && g < 80 && Math.abs(LAT(o) - myLat) < 2.3 && g < fg) { fg = g; fol = o; } });
+      if (fol) { const fv = Math.max(0, Math.min(fol.v, fol._tg != null && fol !== G.car ? fol._tg : fol.v)); target = Math.min(target, fv + Math.sqrt(2 * G.m.brake * .5 * Math.max(0, fg - 7))); } a._tg = target; } // (the car ahead may be about to brake for a corner: plan on the speed it's slowing to)
     if (block) {
       if (target > block.v + .3 && a.passT <= 0 && !form) {
         // pull out to whichever side of them has more room on the track right now
@@ -819,6 +822,8 @@
     }
     a.passT -= dt; if (a.passT <= 0 && Math.abs(a.laneT) > .5 && !block) a.laneT *= .995;
     const rlN = rlAt(tr, a.dist);
+    // don't move across into a car that's alongside or just behind: hold your line until there's room
+    { const dir = Math.sign(a.laneT - a.lane); if (dir && G.phase !== "form") { const nb = G.all.some(o => { if (o === a || o.pit || o.dnf) return false; const g = o.dist - a.dist, dl = (LAT(o) - myLat) * dir; return g > -9 && g < 5 && dl > 0 && dl < 2.7; }); if (nb) a.laneT = a.lane; } }
     a.lane += U.clamp(a.laneT - a.lane, -dt * 1.6, dt * 1.6); a.lane = U.clamp(a.lane + (a.rlk || 0) * rlN, -HW + 1.4, HW - 1.4) - (a.rlk || 0) * rlN;
     // once the race is on, drive the racing line (their lane is then how far they're off it, to pass or defend).
     // Where the car actually is doesn't jump when that switches on: it keeps its line off the grid and drifts across
@@ -876,7 +881,7 @@
           a.v *= .9985; b.v *= .9985;
         } else {
           const cl = b.v - a.v;
-          if (G.phase === "run" && cl > 4 && b.fwOff == null) { b.fwD = (b.fwD || 0) + cl * .08; if (b.fwD >= .55) b.fwOff = Math.random() < .5 ? 0 : 1; G.aiBang = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, h: b.h, v: a.v, k: Math.min(1, cl / 12), t: G.clock }; }
+          if (G.phase === "run" && cl > 8 && b.fwOff == null) { b.fwD = (b.fwD || 0) + (cl - 8) * .12; if (b.fwD >= .6) b.fwOff = Math.random() < .5 ? 0 : 1; G.aiBang = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, h: b.h, v: a.v, k: Math.min(1, (cl - 5) / 10), t: G.clock }; }
           b.dist = a.dist - L; b.v = Math.min(b.v, a.v - .3); placeAI(G, b);
         }
         moved = true;
@@ -926,7 +931,7 @@
     const pos = [], uv = [], idx = [], n = tr.n, H = RIB_E ? RIB_E.h : null;
     for (let i = 0; i <= n; i++) {
       const k = i % n, a = tr.pts[(k - 1 + n) % n], b = tr.pts[(k + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, p = tr.pts[k];
-      const x = p[0] - dy / L * off, z = p[1] + dx / L * off, v = tr.cum[i] / 4;
+      const x = p[0] - dy / L * off, z = p[1] + dx / L * off, v = (off > 0 ? -1 : 1) * tr.cum[i] / 4; // right-hand walls run the other way, so their boards read left to right
       const y0 = H ? H[k] - .3 : 0; pos.push(x, y0, z, x, y0 + hgt + (H ? .3 : 0), z); uv.push(v, 0, v, 1);
       if (i < n && (!keep || keep(k))) { const o = i * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
     }
@@ -1391,7 +1396,7 @@
       const hl = ck ? U.clamp(-(c.ay || 0) * .0025, -.05, .05) : 0, hf = ck ? U.clamp((c.ax || 0) * .0018, -.05, .03) : 0, buzz = (c.kerb ? (Math.random() - .5) * .02 : 0) + (Math.random() - .5) * .0015 * Math.min(1, c.v / 60);
       const eye = new THREE.Vector3(E[0] + hf, E[1] + buzz, hl).applyMatrix4(body.matrixWorld), tgt = new THREE.Vector3(E[0] + 30, E[1] - (ck ? 1.6 : 1.9), hl * 4).applyMatrix4(body.matrixWorld);
       camera.position.copy(eye); camera.up.set(0, 1, 0); camera.lookAt(tgt); camera.fov = (ck ? 76 : 70) + fovAdd + (G.boost ? 3 : 0);
-      if (V.swheel) V.swheel.spin.rotation.x = -c.steer * 1.6;
+      if (V.swheel) V.swheel.spin.rotation.x = c.steer * 1.6; // steering right turns the wheel clockwise (its right grip goes down)
     } else if (cam === "cockpit") {
       const hx = Math.cos(c.h), hz = Math.sin(c.h);
       camera.position.set(c.x + hx * .55, .98 + sh * .3, c.y + hz * .55); camera.fov = 72 + fovAdd;
@@ -2352,7 +2357,7 @@
     document.getElementById("drvhint").onchange = e => { G.hints = e.target.checked; };
     document.getElementById("drvaero").onchange = e => { G.autoAero = e.target.checked; };
     syncView();
-    const what = race ? `${G.laps} laps from P${myGrid + 1} on ${TY[G.tyre.c].n}s` : mode === "practice" ? "Free practice: as many laps as you like" : `${G.max} flying laps, best counts`;
+    const what = race ? `${G.laps} laps from P${myGrid + 1} on ${TY[G.tyre.c].n}s` : mode === "practice" ? "Free practice: as many laps as you like" : G.max === 1 ? "One flying lap: make it count" : `${G.max} flying laps, best counts`;
     centerCard(`<div class="pt-title">${U.esc(opts.title || (race ? "Race" : mode === "practice" ? "Practice" : "Qualifying"))}</div>
       <div class="pt-meta">${U.esc(opts.driverName || "")} · ${tr.real ? "real layout" : "made-up layout"} · ${what} · ${GP.DIFF[diff].n}${opts.wet ? " · 🌧 Wet" : ""}</div>
       <div class="pt-keys"><span><kbd>W</kbd> throttle</span><span><kbd>S</kbd> brake</span><span><kbd>A</kbd><kbd>D</kbd> steer</span><span><kbd>E</kbd> Straight Line Mode</span>${race ? `<span><kbd>Shift</kbd> Overtake</span><span><kbd>P</kbd> box · <kbd>T</kbd> tyre</span><span><kbd>L</kbd> pit limiter</span>` : ""}<span><kbd>Esc</kbd> pause</span><span><kbd>Q</kbd> radio</span><span><kbd>F</kbd> flashback</span><span><kbd>B</kbd> look back</span><span><kbd>Tab</kbd> car data</span><span><kbd>C</kbd> camera</span><span><kbd>R</kbd> reset</span></div>

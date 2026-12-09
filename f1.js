@@ -764,6 +764,49 @@
     w.sess[key] = { done: 1 }; w.i++;
     return grid;
   }
+  // ----- one-shot qualifying: a single flying lap in each of Q1, Q2 and Q3, and each lap only counts in its own part -----
+  const osOK = (st, R) => rules(st).qfmt === "ko" && R.cars.length > 12;
+  const osOn = (st, w, k) => !!(w.qmode && w.qmode[k] === "os");
+  function osState(w, k) { w.os = w.os || {}; return w.os[k] || (w.os[k] = { seg: 1, drove: {}, q: [] }); }
+  const osCut = (n, seg) => seg === 1 ? 10 + Math.ceil((n - 10) / 2) : 10;
+  function osField(st, w, k) { // who's still in this part
+    const O = osState(w, k), all = makeRace(st, st.round, { setup: w.setup }).cars.map(c => c.d);
+    if (O.seg === 1) return all;
+    const prev = O.q[O.seg - 2]; return prev.slice(0, osCut(all.length, O.seg - 1)).map(x => x.d);
+  }
+  function osRunSeg(st, k) {
+    const w = wk(st), O = osState(w, k), R = makeRace(st, st.round, { setup: w.setup }), n = R.cars.length, ids = new Set(osField(st, w, k));
+    const res = qualify(st, Object.assign({}, R, { cars: R.cars.filter(c => ids.has(c.d)) }), O.drove[O.seg] || {});
+    O.q[O.seg - 1] = res.map(x => ({ d: x.d, t: x.t, time: x.time, gap: x.gap, drove: x.drove }));
+    const seg = O.seg;
+    if (seg < 3) O.seg++;
+    else { // final grid: Q3 order, then the ones knocked out in Q2, then Q1
+      const q1 = O.q[0], q2 = O.q[1], q3 = O.q[2], c1 = osCut(n, 1);
+      const all = q3.map(x => Object.assign({}, x, { seg: 3 })).concat(q2.slice(10).map(x => Object.assign({}, x, { seg: 2 })), q1.slice(c1).map(x => Object.assign({}, x, { seg: 1 })));
+      all.forEach((x, i) => { x.pos = i + 1; x.gap = x.time - all[0].time; });
+      if (k === "sq") w.sgrid = all; else w.grid = all;
+      w.sess[k] = { done: 1 }; w.i++; delete w.os[k];
+      return { seg, res, done: all };
+    }
+    return { seg, res };
+  }
+  // after a part: say how your drivers got on, and if none of them is left in, run the rest of the session
+  function osAfter(st, k, out) {
+    const w = wk(st), mine = myCars(st), cut = out.seg < 3 ? osCut(makeRace(st, st.round, { setup: w.setup }).cars.length, out.seg) : 0;
+    const msg = mine.map(id => { const i = out.res.findIndex(x => x.d === id); return i < 0 ? "" : `${surname(dname(st, id))} P${i + 1}${out.seg < 3 ? (i < cut ? " ✓ through" : " ✗ out") : ""}`; }).filter(Boolean).join(" · ");
+    GP.toast(`Q${out.seg}: ${msg || "done"}`);
+    if (!out.done && !osField(st, w, k).some(id => mine.includes(id))) { let o; do { o = osRunSeg(st, k); } while (!o.done); }
+  }
+  function osCard(st, w, k) {
+    const O = osState(w, k), mine = myCars(st), field = osField(st, w, k), alive = mine.filter(id => field.includes(id)), dv = O.drove[O.seg] || {};
+    const n = makeRace(st, st.round, { setup: w.setup }).cars.length, cut = O.seg < 3 ? osCut(n, O.seg) : 0;
+    const last = O.q[O.seg - 2], lastCut = O.seg > 1 ? osCut(n, O.seg - 1) : 0;
+    const table = last ? `<table class="os-t">${last.map((x, i) => (i === lastCut ? `<tr class="seg"><td colspan="4">Knocked out in Q${O.seg - 1}</td></tr>` : "") + ((i < 10 || i >= lastCut - 1 || isMine(st, x.d, x.t)) ? `<tr class="${isMine(st, x.d, x.t) ? "me" : ""}"><td class="pos">${i + 1}</td><td>${chip(team(st, x.t))} <b>${esc(dname(st, x.d))}</b>${x.drove ? ` <span class="tag">🎮 you</span>` : ""}</td><td class="dim">${esc(tname(st, x.t))}</td><td class="r num muted">${i === 0 ? fmtLap(x.time) : "+" + x.gap.toFixed(3)}</td></tr>` : "")).join("")}</table>` : "";
+    return `<div class="os-box"><div class="row" style="gap:8px;align-items:baseline"><h3 style="margin:0">Q${O.seg}</h3><span class="muted">${O.seg < 3 ? `one flying lap each · ${field.length} cars · top ${cut} go through` : `one flying lap each · ${field.length} cars · for pole`}</span></div>
+      ${last ? `<details open style="margin:8px 0"><summary class="muted">Q${O.seg - 1} result</summary>${table}</details>` : ""}
+      <div class="row wrap" style="gap:8px;margin-top:8px">${alive.map(id => `<button class="btn ${dv[id] ? "" : "pri"}" data-a="f1:osdrive" data-d="${id}">${dv[id] ? "✓ " : "🎮 "}${esc(dname(st, id))}${dv[id] ? ` · ${(dv[id] * 100).toFixed(1)}%` : ""}</button>`).join("")}
+      <button class="btn ${Object.keys(dv).length ? "pri" : ""}" data-a="f1:osrun">${Object.keys(dv).length ? `Run Q${O.seg} ›` : `⏩ Simulate Q${O.seg}`}</button></div></div>`;
+  }
   // skip ahead: simulate every session before the one you want
   function skipTo(st, target) {
     const w = wk(st);
@@ -800,9 +843,12 @@
     if (k === "sq" || k === "quali") {
       const dv = ((w.qdrove || {})[k]) || {};
       return `<div class="card session"><div class="row"><h2>${STAGE_N[k]}</h2><div class="grow"></div><span class="tag">${rules(st).qfmt === "ko" ? "Q1 · Q2 · Q3" : "One session"}</span></div>
-        <p class="muted">${k === "sq" ? "Sets the grid for Saturday's sprint." : "Sets the grid for the Grand Prix."} Drive up to 3 flying laps yourself (your best lap counts in every part of the knockout), or let the sim do it.</p>
-        <div class="row wrap" style="gap:8px">${mine.map(id => `<button class="btn ${dv[id] ? "" : "pri"}" data-a="f1:qdrive" data-d="${id}">${dv[id] ? "✓ " : "🎮 "}${esc(dname(st, id))}${dv[id] ? ` · ${(dv[id] * 100).toFixed(1)}%` : ""}</button>`).join("")}
-        <button class="btn ${Object.keys(dv).length ? "pri" : ""}" data-a="f1:qrun">${Object.keys(dv).length ? "Run the session ›" : "⏩ Simulate " + STAGE_S[k]}</button></div>${skip}</div>`;
+        ${(() => { const R0 = makeRace(st, st.round, { setup: w.setup }), can = osOK(st, R0), os = can && osOn(st, w, k), started = Object.keys(dv).length || (w.os && w.os[k] && w.os[k].q.length) || (w.os && w.os[k] && Object.keys(w.os[k].drove).length);
+          const pick = can && !started ? `<div class="seg" style="margin:4px 0 10px"><button class="${os ? "" : "on"}" data-a="f1:qmode" data-m="best">3 laps, best counts</button><button class="${os ? "on" : ""}" data-a="f1:qmode" data-m="os">One shot: Q1 · Q2 · Q3</button></div>` : "";
+          if (os) return `<p class="muted">${k === "sq" ? "Sets the grid for Saturday's sprint." : "Sets the grid for the Grand Prix."} One shot: a single flying lap in each part, and only that lap counts. Get knocked out and your grid slot is set.</p>${pick}${osCard(st, w, k)}${skip}</div>`;
+          return `<p class="muted">${k === "sq" ? "Sets the grid for Saturday's sprint." : "Sets the grid for the Grand Prix."} Drive up to 3 flying laps yourself (your best lap counts in every part of the knockout), or let the sim do it.</p>${pick}`; })()}
+        ${osOK(st, makeRace(st, st.round, { setup: w.setup })) && osOn(st, w, k) ? "" : `<div class="row wrap" style="gap:8px">${mine.map(id => `<button class="btn ${dv[id] ? "" : "pri"}" data-a="f1:qdrive" data-d="${id}">${dv[id] ? "✓ " : "🎮 "}${esc(dname(st, id))}${dv[id] ? ` · ${(dv[id] * 100).toFixed(1)}%` : ""}</button>`).join("")}
+        <button class="btn ${Object.keys(dv).length ? "pri" : ""}" data-a="f1:qrun">${Object.keys(dv).length ? "Run the session ›" : "⏩ Simulate " + STAGE_S[k]}</button></div>${skip}</div>`}`;
     }
     if (k === "sprint") {
       return `<div class="grid2"><div class="card"><h3>Sprint grid</h3>${qualiTable(st, w.sgrid)}</div><div class="card session"><h2>Sprint</h2><p class="muted">${Math.ceil(r.laps / 3)} laps, no compulsory stop. Points for the top eight (8-7-6-5-4-3-2-1).</p>
@@ -840,6 +886,23 @@
         save(); render();
       } });
   });
+  GP.on("f1:qmode", el => { const st = S(), w = wk(st), k = curStage(w); (w.qmode = w.qmode || {})[k] = el.dataset.m; if (el.dataset.m !== "os" && w.os) delete w.os[k]; save(); render(); });
+  GP.on("f1:osdrive", el => {
+    const st = S(), w = wk(st), id = el.dataset.d, r = st.cal[st.round], t = teamOf(st, id) || team(st, st.me.team), k = curStage(w), seg = osState(w, k).seg;
+    const R = makeRace(st, st.round, { setup: w.setup });
+    GP.Track.drive({ circuit: r.c, lenKm: r.len, car: t.car, col: t.col, num: (st.drv[id] || {}).num, pat: st.teams.indexOf(t), look: carLook(st, t), driverName: dname(st, id), title: `${r.gp} GP · ${STAGE_N[k]} · Q${seg}`, wet: rainingAt(R, 0), max: 1, diff: st.diff,
+      onDone: res => {
+        const st2 = S(), w2 = wk(st2); if (curStage(w2) !== k || !w2.os || !w2.os[k] || w2.os[k].seg !== seg) return;
+        const O = w2.os[k];
+        // no clean lap: in one shot that's your time gone (a slow lap, not a free sim lap)
+        (O.drove[seg] = O.drove[seg] || {})[id] = res && res.best ? res.ratio : 1.35;
+        if (!(res && res.best)) GP.toast("No clean lap. That's your one shot gone");
+        const alive = myCars(st2).filter(x => osField(st2, w2, k).includes(x));
+        if (alive.every(x => O.drove[seg][x])) { const out = osRunSeg(st2, k); osAfter(st2, k, out); } else GP.toast("Lap saved. Drive your other car or run the session");
+        save(); render();
+      } });
+  });
+  GP.on("f1:osrun", () => { const st = S(), w = wk(st), k = curStage(w), out = osRunSeg(st, k); osAfter(st, k, out); save(); render(); });
   GP.on("f1:qrun", () => { const st = S(), w = wk(st), k = curStage(w), g = runQuali(st, k); save(); render(); GP.toast(`${k === "sq" ? "Sprint pole" : "Pole"}: ${dname(st, g[0].d)}`); });
   // ----- settings -----
   document.addEventListener("change", e => { if (e.target.dataset && e.target.dataset.a2 === "f1:voice") { const s = GP.settings(); s.f1 = Object.assign({}, s.f1 || {}, { voiceName: e.target.value || null }); GP.saveSettings(); GP.Track_sayTest && GP.Track_sayTest(e.target.value); } });

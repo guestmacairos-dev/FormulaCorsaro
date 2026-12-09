@@ -181,7 +181,9 @@ const GP = (() => {
     stopBreakTimer();
     const m = min || settings.breakMin; if (!m) return;
     breakEnds = Date.now() + m * 60000;
-    breakT = setInterval(() => { if (Date.now() >= breakEnds) { stopBreakTimer(); breakUp(); } }, 5000);
+    // never in the middle of a race, a drive or a match: it waits until you're back in the menus
+    const busy = () => { const w = document.querySelector("#modal .pt-wrap"); return !!(w && w.getClientRects().length); };
+    breakT = setInterval(() => { if (Date.now() >= breakEnds && !busy()) { stopBreakTimer(); breakUp(); } }, 5000);
   }
   function stopBreakTimer() { clearInterval(breakT); breakT = null; }
   function breakUp() {

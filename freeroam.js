@@ -1,4 +1,4 @@
-// Apexion: Free roam. Drive any of the real circuits (today's calendar and the classics) in any of this year's
+// Formula Corsaro: Free roam. Drive any of the real circuits (today's calendar and the classics) in any of this year's
 // cars, alone, on a hot lap, or in a quick race against the current grid. Nothing here touches your saves.
 (function () {
   "use strict";

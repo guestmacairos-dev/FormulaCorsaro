@@ -1,4 +1,4 @@
-// Apexion: Formula 1. Driver career, team principal, fantasy grids, race simulation.
+// Formula Corsaro: Formula 1. Driver career, team principal, fantasy grids, race simulation.
 (() => {
   const { U } = GP, D = window.F1DATA, esc = U.esc;
   // a surname for codes and buttons: "Carlos Sainz Jr." is SAI, not JR.
@@ -697,7 +697,7 @@
     { id: "drivers", label: st.mode === "team" ? "Driver market" : "Drivers", ic: "👥", a: "f1:go" },
     { id: "settings", label: "Settings", ic: "⚙️", a: "f1:go" }, "-",
     { id: "teams", label: "Teams & cars", ic: "🏎️", a: "f1:go", more: 1 }, { id: "jr", label: "Juniors (F2/F3)", ic: "🌱", a: "f1:go", more: 1 },
-    { id: "hist", label: "Save history", ic: "🏆", a: "f1:go", more: 1 }, { id: "ency", label: "F1 history 1950–" + nowYear(), ic: "📚", a: "f1:go", more: 1 }, { id: "freeroam", label: "Free roam", ic: "🏁", a: "fr:open", more: 1 }
+    { id: "hist", label: "Save history", ic: "🏆", a: "f1:go", more: 1 }, { id: "boards", label: "Leaderboards", ic: "🏆", a: "f1:go", more: 1 }, { id: "ency", label: "F1 history 1950–" + nowYear(), ic: "📚", a: "f1:go", more: 1 }, { id: "freeroam", label: "Free roam", ic: "🏁", a: "fr:open", more: 1 }
   ];
   let page = "home", sub = {};
   function render() {
@@ -1033,7 +1033,7 @@
         ${row("Mini-map", "", seg("g", "minimap", g.minimap, [[true, "On"], [false, "Off"]]))}
         ${row("Engineer radio", "", seg("g", "radio", g.radio, [[true, "On"], [false, "Off"]]))}
         ${row("Engineer's voice", "Your engineer speaks the radio messages (uses your computer's voice)", seg("g", "voice", g.voice, [[true, "On"], [false, "Text only"]]))}
-        <h3 style="margin:18px 0 6px">Controller and wheel</h3>
+        <h3 style="margin:18px 0 6px">Controller and wheel <button class="btn sm" data-a="f1:padtest" style="margin-left:8px">🎮 Test and setup guide</button></h3>
         ${row("Steering deadzone", "How far the stick moves before the car starts to turn", seg("g", "padDead", g.padDead != null ? g.padDead : .08, [[0, "0%"], [.04, "4%"], [.08, "8%"], [.14, "14%"], [.2, "20%"]]))}
         ${row("Steering sensitivity", "Higher turns more for the same stick movement", seg("g", "padSens", g.padSens != null ? g.padSens : 1, [[.7, "70%"], [.85, "85%"], [1, "100%"], [1.2, "120%"], [1.4, "140%"]]))}
         ${row("Steering linearity", "Higher is gentler around the middle, sharper at full lock", seg("g", "padLin", g.padLin != null ? g.padLin : 1.4, [[1, "Linear"], [1.4, "Soft"], [1.8, "Softer"], [2.2, "Very soft"]]))}
@@ -1161,7 +1161,7 @@
     });
     const t = teamOf(st, me) || team(st, st.me.team);
     GP.close();
-    GP.Track.drive({ mode: "race", circuit: r.c, lenKm: r.len, car: t.car, col: t.col, num: (st.drv[me] || {}).num, pat: st.teams.indexOf(t), look: carLook(st, t), boxI: st.teams.indexOf(t), driverName: dname(st, me), title: `${r.gp} ${R.sprint ? "Sprint" : "Grand Prix"}`, wet: rainingAt(R, 0), weather: R.rain && R.rain.from > 0 ? "dyn" : undefined, formation: !R.sprint, diff: st.diff,
+    GP.Track.drive({ mode: "race", engine: t.eng, circuit: r.c, lenKm: r.len, car: t.car, col: t.col, num: (st.drv[me] || {}).num, pat: st.teams.indexOf(t), look: carLook(st, t), boxI: st.teams.indexOf(t), driverName: dname(st, me), title: `${r.gp} ${R.sprint ? "Sprint" : "Grand Prix"}`, wet: rainingAt(R, 0), weather: R.rain && R.rain.from > 0 ? "dyn" : undefined, formation: !R.sprint, diff: st.diff,
       laps: lapsN, fullLaps: r.laps, broadcast: tvOn, tyre: R.sprint ? (w.tyres[me] || "M") : (w.tyres[me] || "M"), grid, neutral: neutralOf(st),
       onDone: res => { if (res) applyDrivenRace(st, R, res); } });
   });
@@ -1318,6 +1318,7 @@
     let prof = null; try { prof = GP.Profile && GP.Profile.get(); } catch (e) { }
     GP.HQ.open({ place, mode: st.mode, team: { name: tname(st, t.id), col: L.col || t.col, acc: L.accent || "#16181d" }, car: Object.assign({}, L, { num: me && me.num }),
       me: { shirt: L.col || t.col, helmet: prof && prof.helmet && prof.helmet.c1 }, trophies: me ? { wins: me.st.w, pods: me.st.pod, titles: me.st.t } : {}, teamTrophies: won + titles * 3,
+      house: (st.me.house || []).slice(), wins: me ? st.cal.filter(r => r.res && r.res.order[0] && r.res.order[0].d === me.id).map(r => r.gp + " GP " + st.year) : [],
       onAct: hqAct, onClose: () => render() });
   }
   GP.on("f1:hq", () => openHQ("hq"));
@@ -1343,7 +1344,36 @@
       if (st.me.fb === st.round) { D(`<h3>Factory</h3><p class="muted">The engineers are working on what you told them. Come back after the next race.</p>`); return; }
       GP.HQ.dialog(`<h3>Talk to the engineers</h3><p>What does the car need most?</p><div class="row wrap" style="gap:8px;margin-top:10px">${[["aero", "More downforce in the corners"], ["power", "More speed on the straights"], ["chassis", "A better balance over the bumps"]].map(([k, n]) => hqBtn(`f1:hqfb" data-k="${k}`, n)).join("")}</div>`); return; }
     if (id === "meeting") { hqMeeting(st); return; }
+    if (id === "engineer") { hqEngineer(st); return; }
+    if (id === "upgrades") { hqShop(st); return; }
+    if (id === "gym") { if (st.me.gym === st.round) { D(`<h3>Gym</h3><p class="muted">You've trained already this week. Rest is training too.</p>`); return; } st.me.gym = st.round; const d = st.drv[st.me.driver]; if (d && Math.random() < .25) { d.awa = Math.min(99, (d.awa || 70) + 1); } save(); D(`<h3>Gym</h3><p>A good session: neck, core and reactions. You'll feel it in the long races.</p>`); return; }
   }
+  // your money: career earnings so far plus this season's pay to date (salary by the race, bonuses as they come), minus what you've spent
+  function wallet(st) {
+    const d = st.drv[st.me.driver]; if (!d) return 0; const c = d.con || {}, s0 = st.me.st0 || { w: 0, pod: 0 }, L = st.cal.length || 1;
+    const now = (c.sal || 0) * Math.min(1, st.round / L) + (d.st.w - (s0.w || 0)) * ((c.bonus && c.bonus.win) || 0) + (d.st.pod - (s0.pod || 0)) * ((c.bonus && c.bonus.pod) || 0);
+    return Math.max(0, (st.me.earn || 0) + now - (st.me.spent || 0));
+  }
+  const HOUSE = [["tv", "Cinema-size TV", .15, "A huge screen in the living room."], ["sim", "Sim rig at home", .4, "Practise the next track without going to the HQ."], ["gym", "Home gym", .3, "Train between races (keeps you sharp)."], ["art", "Wall of wins", .05, "Framed posters of your race wins."], ["supercar", "Supercar", 1.2, "Something faster in the garage."], ["pool", "Pool and deck", 2.5, "Outside the back window."]];
+  function hqEngineer(st) {
+    const r = st.cal[st.round]; if (!r) { GP.HQ.dialog(`<h3>Race engineer</h3><p>"Season's done. Enjoy the break, see you at testing."</p><div class="row" style="justify-content:flex-end;margin-top:12px">${hqBtn("hq:dclose", "Cheers", "pri")}</div>`); return; }
+    const R = makeRace(st, st.round, {}), tr = GP.Track.get(r.c, r.len), z = tr ? GP.Track.zonesOf(tr) : [], zones = z.reduce((n, v, i) => n + (v && !z[(i - 1 + z.length) % z.length] ? 1 : 0), 0), env = GP.Env && GP.Env.get(r.c) || {};
+    const id = String(r.c), hi = /monaco|hungaroring|marina|zandvoort|imola|mexico/.test(id), lo = /monza|las-vegas|spa|baku|jeddah/.test(id);
+    const t = hqTeam(st), rank = teamRank(st, t), aim = rank <= 2 ? "the podium" : rank <= 5 ? "the top six" : rank <= 8 ? "points" : "Q2 and a good fight in the race";
+    GP.HQ.dialog(`<h3>Briefing: ${esc(r.gp)} GP</h3>
+      <p>${tr ? `${(tr.len / 1000).toFixed(3)} km, ${r.laps} laps` : `${r.laps} laps`}${env.street ? ", a street circuit: walls everywhere and qualifying matters a lot" : ""}${env.night ? ", and it's a night race" : ""}.</p>
+      <p>${zones ? `${zones} Straight Mode zone${zones > 1 ? "s" : ""}, so ${zones >= 3 ? "overtaking should be possible" : "passing will be hard: track position is king"}.` : ""} Setup: <b>${hi ? "high downforce" : lo ? "low downforce" : "balanced"}</b>.</p>
+      <p>${R.rain ? `<b>Rain is forecast${R.rain.from > 0 ? ` from around lap ${R.rain.from + 1}` : ""}.</b> Have the inters ready.` : "Dry all weekend by the look of it."}</p>
+      <p>Target: <b>${aim}</b>.</p>
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">${hqBtn("hq:dclose", "Got it", "ghost")}${hqBtn("f1:hqsimgo", "🎮 Do some sim laps", "pri")}</div>`);
+  }
+  function hqShop(st) {
+    const have = new Set(st.me.house || []), cash = wallet(st);
+    GP.HQ.dialog(`<h3>Upgrade your house</h3><p class="muted">You have <b>${U.money(cash)}</b> to spend (your pay so far).</p>${st.mode !== "driver" ? `<p class="muted">Upgrades are for driver careers.</p>` : HOUSE.map(([k, n, c, d]) => `<div class="row" style="gap:8px;margin:7px 0"><div class="grow"><b>${n}</b><div class="muted" style="font-size:12px">${d}</div></div>${have.has(k) ? `<span class="tag">✓ yours</span>` : `<button class="btn sm ${cash >= c ? "pri" : ""}" data-a="f1:hqbuy" data-k="${k}" ${cash >= c ? "" : "disabled"}>${U.money(c)}</button>`}</div>`).join("")}
+      <div class="row" style="justify-content:flex-end;margin-top:10px">${hqBtn("hq:dclose", "Done", "ghost")}</div>`);
+  }
+  GP.on("f1:hqbuy", el => { const st = S(), it = HOUSE.find(h => h[0] === el.dataset.k); if (!it || wallet(st) < it[2]) return; st.me.spent = (st.me.spent || 0) + it[2]; st.me.house = (st.me.house || []).concat([it[0]]); news(st, `🏡 You bought: ${it[1]}.`); save(); GP.toast(`${it[1]}: done!`); openHQ("home"); });
+  GP.on("f1:hqsimgo", () => hqAct("sim"));
   function hqMeeting(st) {
     const t = hqTeam(st), sd = standings(st), rank = teamRank(st, t), L = st.cal.length;
     if (st.mode === "team") {
@@ -1377,6 +1407,22 @@
       onDone: res => { const st2 = S(); if (res && res.laps && res.laps.length) { st2.simPrep = st2.round; news(st2, `🎮 Sim work done for ${r.gp}: you'll start the weekend knowing the track better.`); save(); } render(); } });
   });
 
+  PAGES.boards = st => `<div class="page-h"><h1>🏆 Online leaderboards</h1><div class="grow"></div><span class="muted">Fastest laps by everyone playing on the website (signed in with Google). Your best qualifying, practice and free-roam laps go up automatically.</span></div>
+    <div class="grid3">${[...new Map(st.cal.map(r => [r.c, r])).values()].map(r => `<button class="card lb-card" data-a="f1:board" data-c="${esc(r.c)}" data-n="${esc(r.gp)}"><b>${esc(r.gp)}</b><span class="muted">See the times ›</span></button>`).join("")}</div>`;
+  GP.on("f1:board", el => GP.Board ? GP.Board.open(el.dataset.c, el.dataset.n + " GP") : GP.toast("Leaderboards need the website version"));
+  // ---------- controller and wheel: live test and a setup guide ----------
+  let padRaf = 0;
+  GP.on("f1:padtest", () => {
+    GP.modal(`<div class="padt"><h2>🎮 Controllers and wheels</h2>
+      <div id="padLive" class="padlive"><p class="muted">Press any button on your controller or wheel…</p></div>
+      <h3>Controllers (Xbox, PlayStation, Switch Pro)</h3><ol><li>Connect it by Bluetooth or USB, then press a button so the browser or app sees it.</li><li>Left stick steers, right trigger is throttle, left trigger is brake.</li><li>A: start · B: reset · X: box · Y: Straight Line Mode · LB: Overtake · RB: camera · Start: pause.</li></ol>
+      <h3>Steering wheels (Logitech G29/G923, Thrustmaster, Moza, Fanatec)</h3><ol><li>Plug it in by USB and install the maker's software (G HUB, Thrustmaster Control Panel, Pit House…). Set the rotation to about <b>360–540°</b> for F1 cars.</li><li>In Settings below, set <b>Pedals</b> to <b>Wheel pedals (axes)</b>. Press each pedal and watch the bars above: if throttle and brake are swapped, change the axis numbers.</li><li>Use <b>Linear</b> steering linearity and <b>0–4% deadzone</b> on a wheel.</li><li>Force feedback isn't supported in browsers yet; the controller rumble still works on pads.</li></ol></div>`);
+    cancelAnimationFrame(padRaf);
+    const tick = () => { const el = document.getElementById("padLive"); if (!el) return; const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+      el.innerHTML = pads.length ? pads.map(p => `<div class="padn">${esc(p.id.slice(0, 60))}</div><div class="padax">${p.axes.map((v, i) => `<div><span>Axis ${i}</span><i style="--v:${((v + 1) / 2 * 100).toFixed(0)}%"></i></div>`).join("")}</div><div class="padbt">${p.buttons.map((b, i) => `<b class="${b.pressed ? "on" : ""}" style="--v:${(b.value * 100).toFixed(0)}%">${i}</b>`).join("")}</div>`).join("") : `<p class="muted">No controller found yet. Connect one and press a button.</p>`;
+      padRaf = requestAnimationFrame(tick); };
+    padRaf = requestAnimationFrame(tick);
+  });
   // ---------- the Contracts page ----------
   const offerTerms = (st, o) => `<div class="ct-terms"><span><b>${o.years}</b> year${o.years > 1 ? "s" : ""}</span><span><b>${U.money(o.sal)}</b>/yr</span><span>${ROLE_N[o.role] || "Equal status"}</span>${o.bonus ? `<span>Win bonus <b>${U.money(o.bonus.win)}</b></span><span>Podium <b>${U.money(o.bonus.pod)}</b></span>` : ""}${o.clause ? `<span class="warn">Performance clause</span>` : ""}</div>`;
   PAGES.contract = st => {

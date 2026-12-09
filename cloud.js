@@ -1,4 +1,4 @@
-// Apexion: online saves when the game runs as a page on claude.ai. Anyone signed in to Claude (with access to
+// Formula Corsaro: online saves when the game runs as a page on claude.ai. Anyone signed in to Claude (with access to
 // save on the page) gets their careers, settings and profile kept online, so a private window or another computer
 // picks up where they left off. Elsewhere (the Mac app, a plain website) this does nothing.
 (() => {

@@ -1,4 +1,4 @@
-// Apexion: walk around as yourself. Your team's headquarters (lobby with the car on show and the trophy cabinet,
+// Formula Corsaro: walk around as yourself. Your team's headquarters (lobby with the car on show and the trophy cabinet,
 // the meeting room, the simulator, the factory floor, your office) and your house (trophy shelf, sofa and TV, bed,
 // garage). WASD or the arrow keys to walk (Shift to jog), drag the mouse to look round, E to use whatever you're
 // next to, Esc to leave. The career code decides what each place does (GP.HQ.open's onAct).
@@ -175,8 +175,18 @@
     // people: the receptionist, the team principal, engineers
     const npc = (x, z, ry, shirt, pants, walk) => { const p = person(shirt, pants === "#22252a" ? "#2c3440" : pants, U.pick(["#f1c27d", "#e0ac69", "#c68642", "#8d5524", "#ffdbac"]), U.pick(["#2b1d14", "#14110f", "#6b4e2e", "#b9975b", "#3a3a3a"])); p.root.position.set(x, 0, z); p.root.rotation.y = ry; W.scene.add(p.root); W.npcs.push({ m: p, walk }); if (!walk) W.rects.push([x - .3, x + .3, z - .3, z + .3]); };
     npc(7, 16.2, Math.PI, T.col, "#1c1f24"); npc(23, 14.5, -Math.PI / 2, "#1c1f24", "#1c1f24"); npc(-19.5, 14.8, Math.PI, T.col, "#22252a");
+    npc(-10.2, 13.5, Math.PI / 2, T.col, "#22252a"); W.spot("engineer", -9, 13.5, "Your race engineer: briefing for the next race", 1.8);
+    decor(W, [[-26.5, 18.5], [26.5, 18.5], [-13, 18.5], [13, 1], [-26.5, -0.5], [26.5, -0.5]], [[-20, 8, 6], [0, 12, 10], [20, 12, 6], [0, -11, 20], [-20, -11, 8], [20, -11, 8]]);
+    [[-27.86, 10, Math.PI / 2], [27.86, 3, -Math.PI / 2]].forEach(([x, z, r]) => { const b = new THREE.Mesh(new THREE.PlaneGeometry(14, .35), teamM); b.position.set(x, 2.6, z); b.rotation.y = r; W.scene.add(b); const b2 = new THREE.Mesh(new THREE.PlaneGeometry(14, .12), accM); b2.position.set(x, 2.35, z); b2.rotation.y = r; W.scene.add(b2); });
     npc(-14, -9, 0, T.col, "#22252a", { a: [-20, -8.6], b: [18, -8.6] }); npc(14, -13.2, Math.PI, T.col, "#22252a", { a: [16, -13.2], b: [-16, -13.2] });
     return { spawn: [0, 17.4, Math.PI], lights: [[0, 3.6, 8], [-20, 3.6, 11], [20, 3.6, 14], [0, 3.6, -11]] };
+  }
+  // plants in pots, and light panels in the ceiling
+  function decor(W, plants, panels) {
+    const potM = std({ color: 0xe5e7eb, roughness: .5 }), leafM = std({ color: 0x2f7d3a, roughness: .8 }), leaf2 = std({ color: 0x3f9a4a, roughness: .8 }), panM = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    plants.forEach(([x, z]) => { const pot = new THREE.Mesh(new THREE.CylinderGeometry(.32, .24, .55, 16), potM); pot.position.set(x, .275, z); pot.castShadow = true; W.scene.add(pot); W.rects.push([x - .35, x + .35, z - .35, z + .35]);
+      for (let i = 0; i < 6; i++) { const l = new THREE.Mesh(new THREE.SphereGeometry(.22 + Math.random() * .12, 10, 8), i % 2 ? leafM : leaf2); l.position.set(x + (Math.random() - .5) * .4, .8 + i * .18, z + (Math.random() - .5) * .4); l.castShadow = true; W.scene.add(l); } });
+    (panels || []).forEach(([x, z, w]) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, .5), panM); p.rotation.x = Math.PI / 2; p.position.set(x, 3.97, z); W.scene.add(p); });
   }
   // ---------- your house ----------
   function buildHome(W, o) {
@@ -209,13 +219,23 @@
     // kitchen
     W.box(5, .95, .7, -1, 0, 8.4, whiteM); W.box(1.6, .95, 1.6, 1, 0, 5, std({ color: 0x3b3f46, roughness: .3 }));
     // the garage: your road car
-    { const car = new THREE.Group(), body = std({ color: T.col, roughness: .25, metalness: .4 }), blk = std({ color: 0x111214, roughness: .4 }), glass = std({ color: 0x11161d, roughness: .05, metalness: .6 });
-      const b1 = new THREE.Mesh(new THREE.BoxGeometry(1.9, .55, 4.4), body); b1.position.y = .55; car.add(b1);
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, .45, 2.1), glass); cab.position.set(0, 1.03, -.2); car.add(cab);
+    { const sup = (o.house || []).includes("supercar"), car = new THREE.Group(), body = std({ color: sup ? "#e10600" : T.col, roughness: .2, metalness: .5 }), blk = std({ color: 0x111214, roughness: .4 }), glass = std({ color: 0x11161d, roughness: .05, metalness: .6 });
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(sup ? 2 : 1.9, sup ? .45 : .55, sup ? 4.6 : 4.4), body); b1.position.y = sup ? .45 : .55; car.add(b1);
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(sup ? 1.4 : 1.6, sup ? .32 : .45, sup ? 1.6 : 2.1), glass); cab.position.set(0, sup ? .83 : 1.03, sup ? -.1 : -.2); car.add(cab);
+      if (sup) { const wing = new THREE.Mesh(new THREE.BoxGeometry(1.8, .05, .35), blk); wing.position.set(0, .95, -2.1); car.add(wing); }
       [[.85, 1.4], [-.85, 1.4], [.85, -1.4], [-.85, -1.4]].forEach(([x, z]) => { const w = new THREE.Mesh(new THREE.CylinderGeometry(.34, .34, .26, 20), blk); w.rotation.z = Math.PI / 2; w.position.set(x, .34, z); car.add(w); });
       car.position.set(10.5, 0, -2); car.traverse(x => { if (x.isMesh) x.castShadow = true; }); W.scene.add(car); W.rects.push([9.5, 11.5, -4.3, .3]);
       W.spot("drive", 8.6, -2, "Drive to the HQ", 1.6); }
     W.spot("door", 0, 8.2, "Front door: go to the HQ", 1.4);
+    // the laptop on the kitchen counter: spend your earnings on the house
+    { const lap = new THREE.Mesh(new THREE.PlaneGeometry(.45, .3), new THREE.MeshBasicMaterial({ color: 0xdbeafe, toneMapped: false })); lap.position.set(-2.2, 1.12, 8.2); lap.rotation.x = -.35; W.scene.add(lap); W.spot("upgrades", -2.2, 6.9, "Laptop: upgrade your house", 1.5); }
+    const H = new Set(o.house || []);
+    if (H.has("tv")) { const big = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.3), new THREE.MeshBasicMaterial({ color: 0x0b1d3a, toneMapped: false })); big.position.set(-1, 1.75, -7.97); W.scene.add(big); [[-3.6, 1], [1.6, 1]].forEach(([x]) => W.box(.35, 1.1, .35, x, 0, -7.7, darkM)); }
+    if (H.has("sim")) { W.box(1.6, .25, 1.1, 3.6, 0, -6.6, darkM); W.box(.6, .45, .75, 3.6, .25, -6.4, rugM, false); const sc = new THREE.Mesh(new THREE.PlaneGeometry(1.4, .8), new THREE.MeshBasicMaterial({ color: 0x7fb6ff, toneMapped: false })); sc.position.set(3.6, 1.2, -7.6); W.scene.add(sc); W.spot("sim", 3.6, -5.2, "Home sim rig: practise the next track", 1.5); }
+    if (H.has("gym")) { W.box(1.8, .45, .55, -11.5, 0, -3, darkM); [-1, 1].forEach(sd => { const pl = new THREE.Mesh(new THREE.CylinderGeometry(.22, .22, .06, 20), darkM); pl.rotation.z = Math.PI / 2; pl.position.set(-11.5 + sd * .8, .95, -3); W.scene.add(pl); }); const bar = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, 1.8, 8), std({ color: 0xc0c4ca, metalness: .8, roughness: .3 })); bar.rotation.z = Math.PI / 2; bar.position.set(-11.5, .95, -3); W.scene.add(bar); W.spot("gym", -11.5, -1.6, "Home gym: train", 1.4); }
+    if (H.has("pool")) { const pool = new THREE.Mesh(new THREE.PlaneGeometry(12, 5), new THREE.MeshPhysicalMaterial({ color: 0x2aa7d9, roughness: .05, metalness: .1, transmission: 0, clearcoat: 1 })); pool.rotation.x = -Math.PI / 2; pool.position.set(-3, .02, -12.5); W.scene.add(pool); const deck = new THREE.Mesh(new THREE.PlaneGeometry(16, 8), std({ color: 0xd6cdbf, roughness: .8 })); deck.rotation.x = -Math.PI / 2; deck.position.set(-3, .01, -12.5); W.scene.add(deck); }
+    if (H.has("art")) { (o.wins || []).slice(0, 4).forEach((w, i) => { const f = new THREE.Mesh(new THREE.PlaneGeometry(1.1, .75), new THREE.MeshStandardMaterial({ map: canvasTex(256, 176, (c, W2, H2) => { c.fillStyle = "#111"; c.fillRect(0, 0, W2, H2); c.fillStyle = "#d4af37"; c.fillRect(8, 8, W2 - 16, H2 - 16); c.fillStyle = "#111"; c.fillRect(16, 16, W2 - 32, H2 - 32); c.fillStyle = "#fff"; c.font = "bold 22px Arial"; c.textAlign = "center"; c.fillText("WINNER", W2 / 2, 70); c.font = "16px Arial"; c.fillText(String(w).slice(0, 22), W2 / 2, 105); }) })); f.position.set(-14.86, 1.7, -6 + i * 1.5); f.rotation.y = Math.PI / 2; W.scene.add(f); }); }
+    decor(W, [[-14.3, -8.3], [5.3, -8.3], [5.3, 8.3]], []);
     return { spawn: [-1, 2, Math.PI], lights: [[-1, 3, -3], [-10, 3, 5], [10, 3, 0]] };
   }
 
@@ -224,7 +244,7 @@
     if (!window.THREE || !GP.Real) { GP.toast("The HQ needs 3D graphics"); return; }
     HQ.close(true);
     const md = GP.modal(`<div class="hq-wrap" id="hqw"><canvas id="hqC"></canvas>
-      <div class="hq-top"><b>${esc(o.place === "home" ? "Home" : (o.team.name || "Team") + " HQ")}</b><span>WASD walk · Shift jog · drag to look · E use · Esc leave</span></div>
+      <div class="hq-top"><b>${esc(o.place === "home" ? "Home" : (o.team.name || "Team") + " HQ")}</b><span>${(() => { try { return matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } })() ? "Thumb stick to walk · drag to look · tap the prompt to use" : "WASD walk · Shift jog · drag to look · E use · Esc leave"}</span></div>
       <div class="hq-prompt" id="hqP" hidden></div><div class="hq-dlg" id="hqD" hidden></div>
       <div class="hq-btns"><button class="hq-x" data-a="hq:look">👕 Your look</button><button class="hq-x" data-a="hq:leave">✕ Leave</button></div></div>`, "game");
     md.dataset.lock = "1";
@@ -250,6 +270,11 @@
     // look round: drag with the mouse (or a finger)
     let drag = null;
     cv.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+    // touch screens: a thumb stick bottom-left to walk (push it all the way to jog); drag anywhere else to look round
+    try { if (matchMedia("(pointer: coarse)").matches) { const j = document.createElement("div"); j.className = "hq-joy"; j.innerHTML = "<i></i>"; document.getElementById("hqw").appendChild(j); const knob = j.firstChild; let id = null, c0 = null;
+      j.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); id = e.pointerId; j.setPointerCapture(id); const r = j.getBoundingClientRect(); c0 = [r.left + r.width / 2, r.top + r.height / 2]; });
+      j.addEventListener("pointermove", e => { if (e.pointerId !== id || !S) return; let dx = (e.clientX - c0[0]) / 50, dy = (e.clientY - c0[1]) / 50; const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; } S.joy = { x: dx, y: dy, m: Math.min(1, m) }; knob.style.transform = `translate(${dx * 40}px,${dy * 40}px)`; });
+      const up = e => { if (e.pointerId !== id) return; id = null; if (S) S.joy = null; knob.style.transform = ""; }; j.addEventListener("pointerup", up); j.addEventListener("pointercancel", up); } } catch (e) { }
     cv.addEventListener("pointermove", e => { if (!drag || !S) return; S.camYaw -= (e.clientX - drag.x) * .006; S.camPitch = U.clamp(S.camPitch + (e.clientY - drag.y) * .004, .05, .9); drag = { x: e.clientX, y: e.clientY }; });
     cv.addEventListener("pointerup", () => { drag = null; });
     S.kd = e => { if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return; if (e.code === "Escape") { e.preventDefault(); if (S.dlg) HQ.dialog(null); else HQ.close(); return; } if (e.code === "KeyE" || e.code === "Enter") { if (S.near && !S.dlg) { e.preventDefault(); act(S.near.id); } return; } const k = KEYMAP[e.code]; if (k) { keys[k] = true; if (!S.dlg) e.preventDefault(); } };
@@ -271,10 +296,11 @@
   function step(dt, now) {
     const s = S, free = !s.dlg;
     // walk: relative to where the camera looks; the arrow keys left/right also turn the camera when nothing else is held
-    const fw = free ? (keys.f ? 1 : 0) - (keys.b ? 1 : 0) : 0, sd = free ? (keys.r ? 1 : 0) - (keys.l ? 1 : 0) : 0;
+    const J = free && s.joy && s.joy.m > .15 ? s.joy : null;
+    const fw = J ? -J.y : free ? (keys.f ? 1 : 0) - (keys.b ? 1 : 0) : 0, sd = J ? J.x : free ? (keys.r ? 1 : 0) - (keys.l ? 1 : 0) : 0;
     let mx = 0, mz = 0;
     if (fw || sd) { const fx = Math.sin(s.camYaw), fz = Math.cos(s.camYaw), rx = -fz, rz = fx; mx = fx * fw - rx * sd; mz = fz * fw - rz * sd; const L = Math.hypot(mx, mz); mx /= L; mz /= L; }
-    const want = (fw || sd) ? (keys.run ? 4.6 : 2.1) : 0; s.v += (want - s.v) * Math.min(1, dt * 8);
+    const want = (fw || sd) ? (keys.run || (J && J.m > .92) ? 4.6 : J ? 2.1 * Math.max(.4, J.m) : 2.1) : 0; s.v += (want - s.v) * Math.min(1, dt * 8);
     if (fw || sd) { const ty = Math.atan2(mx, mz); let d = ty - s.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; s.yaw += d * Math.min(1, dt * 10); s.mdx = mx; s.mdz = mz; }
     if (s.v > .02) { const [nx, nz] = collide(s.x + (s.mdx || 0) * s.v * dt, s.z + (s.mdz || 0) * s.v * dt); s.x = nx; s.z = nz; }
     // the camera drifts round behind you as you walk forward

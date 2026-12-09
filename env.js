@@ -1,4 +1,4 @@
-// Apexion: the world around each real circuit (Ultra graphics).
+// Formula Corsaro: the world around each real circuit (Ultra graphics).
 // The layouts come from surveyed coordinates; the surroundings are generated from a short profile of what each place
 // is really like: street circuit or permanent track, city, sea or lake, desert, forest, mountains, night race,
 // and a few famous landmarks built from simple shapes (no photos, logos or real-world models are used).

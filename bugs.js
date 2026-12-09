@@ -1,4 +1,4 @@
-// Apexion: bug reports.
+// Formula Corsaro: bug reports.
 // Anyone playing can send one: "Report a bug" in the pause menu or Settings, or Cmd/Ctrl + Shift + B anywhere.
 // A report holds what they typed plus what the game knows: version, which screen, the race (track, lap, session,
 // graphics), recent error messages and, in a race, a screenshot of that moment.
@@ -8,7 +8,7 @@
 //   • the Mac app, or anywhere without the online database: kept on this computer.
 // The owner's Bug inbox lists them, and "Share with Claude" packs them (text + screenshots) into one zip to send.
 (() => {
-  const VERSION = "33";
+  const VERSION = "36";
   const U = GP.U, esc = U.esc;
 
   // ---- the last few things that went wrong, so a report carries them ----
@@ -142,7 +142,7 @@
   function share() {
     const open = items.filter(x => x.status !== "fixed"); if (!open.length) return;
     const enc = new TextEncoder(), files = [];
-    let md = `# Apexion bug reports\n\n${open.length} open report${open.length > 1 ? "s" : ""}, exported ${new Date().toString()}.\n\n`;
+    let md = `# Formula Corsaro bug reports\n\n${open.length} open report${open.length > 1 ? "s" : ""}, exported ${new Date().toString()}.\n\n`;
     open.forEach((x, k) => {
       const n = k + 1, c = x.ctx || {};
       md += `---\n\n## Bug ${n}: ${(x.text || "").split("\n")[0].slice(0, 80)}\n\n`;
@@ -154,7 +154,7 @@
       if (x.errs) md += "**Recent errors:**\n\n```\n" + x.errs + "\n```\n\n";
     });
     files.unshift(["bug-reports.md", enc.encode(md)]);
-    const zip = makeZip(files), name = `apexion-bug-reports-${new Date().toISOString().slice(0, 10)}.zip`;
+    const zip = makeZip(files), name = `corsaro-bug-reports-${new Date().toISOString().slice(0, 10)}.zip`;
     const br = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gp;
     if (br) { let bin = ""; for (let i = 0; i < zip.length; i += 32768) bin += String.fromCharCode.apply(null, zip.subarray(i, i + 32768)); br.postMessage({ type: "export", name, b64: btoa(bin) }); GP.toast("Saved to your Downloads folder. Send that zip to Claude"); }
     else { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([zip], { type: "application/zip" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); GP.toast("Downloaded. Send that zip to Claude"); }

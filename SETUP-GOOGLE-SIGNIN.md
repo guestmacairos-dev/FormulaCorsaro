@@ -1,4 +1,4 @@
-# Turning on "Sign in with Google" for Apexion
+# Turning on "Sign in with Google" for Formula Corsaro
 
 This is a one-time setup and takes about 10 minutes. It uses Firebase, Google's free service for logins and small
 databases. It costs nothing on the free plan and you don't need a card.
@@ -52,13 +52,23 @@ service cloud.firestore {
       allow delete: if request.auth != null && (request.auth.uid == id || request.auth.token.email == 'YOUR-EMAIL@gmail.com');
       allow read: if request.auth != null && request.auth.token.email == 'YOUR-EMAIL@gmail.com';
     }
+    // online leaderboards: anyone can look, each player writes only their own best lap per track
+    match /boards/{track}/laps/{uid} {
+      allow read: if true;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 't', 'car', 'mode', 'v', 'at'])
+        && request.resource.data.t is number && request.resource.data.t > 20 && request.resource.data.t < 600
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.at == request.time;
+      allow delete: if request.auth != null && (request.auth.uid == uid || request.auth.token.email == 'YOUR-EMAIL@gmail.com');
+    }
   }
 }
 ```
 
 ## 4. Connect the game
 1. Click the gear icon next to **Project Overview**, open **Project settings**, then under **Your apps** click the web
-   icon `</>`. Name it `Apexion` and leave Firebase Hosting unticked.
+   icon `</>`. Name it `Formula Corsaro` and leave Firebase Hosting unticked.
 2. Firebase shows a `firebaseConfig = { ... }` block. Copy it.
 3. Open `firebase-config.js` from this folder and replace `null` with that block, so it looks like this:
 

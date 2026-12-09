@@ -1,4 +1,4 @@
-// Apexion: the home screen's big right-hand "stage". Hover (or tab to) a menu tile and the space beside the menu
+// Formula Corsaro: the home screen's big right-hand "stage". Hover (or tab to) a menu tile and the space beside the menu
 // plays that mode's scene, like a console game's front end:
 //   Formula 1  — the showroom car under a full start-light gantry: five reds, lights out, then a burst of speed
 //   Free roam  — real circuits from the game drawn and lapped, with a blue ghost car chasing, cycling every lap

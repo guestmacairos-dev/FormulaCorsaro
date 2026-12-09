@@ -1,4 +1,4 @@
-// Apexion: Football. Manager mode across 18 leagues: fixtures, live matches, tactics, transfers, cups, seasons.
+// Formula Corsaro: Football. Manager mode across 18 leagues: fixtures, live matches, tactics, transfers, cups, seasons.
 (() => {
   const { U } = GP, D = window.FBDATA, esc = U.esc;
   const S = () => GP.cur && GP.cur.state;

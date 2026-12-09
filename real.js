@@ -1,4 +1,4 @@
-// Apexion · "Ultra" graphics: physically based materials, real sky and sun, shadows,
+// Formula Corsaro · "Ultra" graphics: physically based materials, real sky and sun, shadows,
 // film-style tone mapping, bloom, anti-aliasing, a detailed F1 car and motion-captured footballers.
 (() => {
   const R = GP.Real = {};
@@ -11,7 +11,7 @@
     let renderer;
     try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" }); } catch (e) { return null; }
     if (!renderer.capabilities.isWebGL2) { renderer.dispose(); return null; }
-    const GS = GP.settings(), pr = Math.min(R.mode() === "high" ? 1.25 : 1.6, window.devicePixelRatio || 1) * (GS.gfxScale || 1);
+    const GS = GP.settings(), mob = (() => { try { return matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } })(), pr = Math.min(mob ? 1 : R.mode() === "high" ? 1.25 : 1.6, window.devicePixelRatio || 1) * (GS.gfxScale || 1); // (phones and tablets: native pixels only, for speed)
     renderer.setPixelRatio(pr);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = o.exposure || .8;
@@ -512,7 +512,7 @@
   }
   const lum = hex => { const c = new THREE.Color(hex); return c.r * .3 + c.g * .59 + c.b * .11; };
   R.lum = lum;
-  // ---- the 2026 car body: "F1 2026 Release Car" by Nimaxo, converted for Apexion (see data_car26.js) ----
+  // ---- the 2026 car body: "F1 2026 Release Car" by Nimaxo, converted for Formula Corsaro (see data_car26.js) ----
   function car26() {
     if (cache.c26 !== undefined) return cache.c26;
     const D = window.CAR26; if (!D) return (cache.c26 = null);

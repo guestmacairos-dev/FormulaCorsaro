@@ -1,4 +1,4 @@
-// Apexion: your own logos and photos.
+// Formula Corsaro: your own logos and photos.
 // You add the image files (drag them in, or pick a folder or zip). The app works out from each file name
 // which club, F1 team, driver or player it belongs to. Anything without a picture gets a generated crest or initials.
 (() => {

@@ -1,4 +1,4 @@
-// Apexion: track graphics. The live race map, and a top-down lap you drive yourself in qualifying.
+// Formula Corsaro: track graphics. The live race map, and a top-down lap you drive yourself in qualifying.
 // Real layouts come from data_tracks.js; circuits without one get a made-up track of the right length.
 (() => {
   const U = GP.U;
@@ -376,10 +376,10 @@
     const S = W.said, me = G.tyre.c, say = (k, txt, f) => { if (!S[k]) { S[k] = 1; radio(G, txt, 5); if (f) f(); } };
     if (t > W.t0 - lap * 1.3 && t < W.t0) { const m = Math.max(1, Math.round((W.t0 - t) / 60)); say("fc", `Weather update: rain is ${m === 1 ? "about a minute" : `about ${m} minutes`} away. We'll keep watching it.`); }
     if (W.rain > .08) say("start", "It's starting to rain. Track is getting damp in places, careful on the white lines.");
-    if (W.weff > .2 && !wetTy(me)) say("int", "Track's wet now, inters are the tyre. Box this lap if you can.", () => { G.next = "I"; });
+    if (W.weff > .2 && !wetTy(me) && !S.int) { S.int = 1; G.next = "I"; radioAsk(G, "Track's wet now, inters are the tyre. Box this lap?", [["Box for inters", () => { G.next = "I"; G.boxReq = true; }, "Copy, box box. Inters ready."], ["Stay out on slicks", () => { }, "Okay, your call. It's slippery out there."]]); }
     if (W.weff > .66 && me === "I") say("wets", "It's really coming down. Full wets are ready if you want them.", () => { G.next = "W"; });
     if (S.start && W.rain < .04 && W.water > .2) say("stop", "Rain has stopped. A dry line will start to come in.");
-    if (S.stop && W.weff < .13 && wetTy(me)) say("slk", "Dry line's there now. Slicks are the tyre, box for mediums.", () => { G.next = "M"; });
+    if (S.stop && W.weff < .13 && wetTy(me) && !S.slk) { S.slk = 1; G.next = "M"; radioAsk(G, "Dry line's there now. Slicks are the tyre. Box for mediums?", [["Box for mediums", () => { G.next = "M"; G.boxReq = true; }, "Box, box. Mediums."], ["Softs, please", () => { G.next = "S"; G.boxReq = true; }, "Copy, softs it is. Box this lap."], ["Stay out", () => { }, "Okay, staying out."]]); }
   }
   // what an AI crew bolts on at a stop
   const aiTyre = E => { if (G && G.wx) { const w = G.wx.weff; if (w > .68) return "W"; if (w > .18) return "I"; if (wetTy(E.ty.c)) return "M"; } return nextTyre(E.ty.c); };
@@ -604,6 +604,14 @@
   const fmt = t => { if (t == null || !isFinite(t)) return "–"; const m = Math.floor(t / 60), s = t - m * 60; return (m ? m + ":" : "") + (s < 10 && m ? "0" : "") + s.toFixed(3); };
   const fmtD = d => (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(3);
   function flash(G, txt, cls, secs) { G.toast = { txt, cls: cls || "", until: G.clock + (secs || 2.2) }; }
+  // the engineer asks, you answer: two or three quick replies (click, or press 1 / 2 / 3) for a few seconds
+  function radioAsk(G, txt, choices, secs = 9) {
+    if (G.bot || (G.tv && G.tv.on)) return; radio(G, txt, secs); G.reply = { choices, until: G.clock + secs };
+    const w = document.getElementById("ptw"); if (!w) return; let el = document.getElementById("ptReply"); if (!el) { el = document.createElement("div"); el.id = "ptReply"; el.className = "f1-reply"; w.appendChild(el); }
+    el.innerHTML = `<span>REPLY</span>` + choices.map(([l], i) => `<button data-a="trk:reply" data-i="${i}"><b>${i + 1}</b>${U.esc(l)}</button>`).join(""); el.classList.add("show");
+  }
+  function replyPick(G, i) { const R = G.reply; if (!R || !R.choices[i]) return; G.reply = null; const el = document.getElementById("ptReply"); if (el) el.classList.remove("show"); const [l, f, said] = R.choices[i]; if (f) f(); if (said) setTimeout(() => G && radio(G, said, 3), 900); flash(G, "📻 " + l, "", 1.6); }
+  GP.on("trk:reply", el => { if (G) replyPick(G, +el.dataset.i); });
   function radio(G, txt, secs) { if (G.cfg && G.cfg.radio === false) return; G.radioMsg = { txt, until: G.clock + Math.max(secs || 4, String(txt).length / 14) }; speak(G, txt, "eng"); }
 
   // ---------- the pit lane ----------
@@ -864,7 +872,11 @@
     if (form) { const rem = a.fslot - a.dist; lim = Math.min(lim, FORM_V * .95, Math.sqrt(2 * 5.5 * Math.max(0, rem - .2)) + .4); if (rem < 170) { a.laneT = a.fLane; a.passT = 1; }
       if (rem <= .35) { a.dist = a.fslot; a.lane = a.laneT = a.fLane; a.v = 0; a.parked = true; placeAI(G, a); return; } }
     let target = lim * (form ? 1 : a.k) * Math.sqrt(tyreGrip(a.ty)) * (1 + Math.sin(G.clock * .3 + a.ph) * .006) * (a.ot === lap && tr.zones[idx] ? 1.02 : 1);
-    a.slm = tr.zones[idx] && !G.sc; if (G.sc) target = Math.min(target, scCap(G, a));
+    a.slm = tr.zones[idx] && !G.sc && !G.red; if (G.sc) target = Math.min(target, scCap(G, a)); if (G.red) target = Math.min(target, a.prof.v[idx] * .45);
+    if (G.flags && G.phase === "run") { const yl = yellowAt(G, a.dist); if (yl) target *= yl === 2 ? .9 : .96; } // lift for yellows
+    // blue flags: a lapped car moves off the racing line for the leaders coming through
+    if (G.phase === "run" && !form && !a.pit) { const lp = G.all.find(o => o !== a && !o.pit && o.dist - a.dist > tr.len * .5 && (((a.dist - o.dist) % tr.len) + tr.len) % tr.len < 110);
+      if (lp) { const rlB = rlAt(tr, a.dist), absT = (rlB > 0 ? -1 : 1) * (HW - 2.2); a.laneT = absT - (a.rlk || 0) * rlB; a.passT = 1.5; target *= .97; } }
     // traffic: the car ahead in the same lane
     // (everyone's sideways position measured from the middle of the track: the AI's lane is relative to the racing line)
     const LAT = o => o === G.car ? o.lane : o.lane + (o.rlk || 0) * rlAt(tr, o.dist), myLat = LAT(a);
@@ -956,6 +968,7 @@
           a.v *= .9985; b.v *= .9985;
         } else {
           const cl = b.v - a.v;
+          if (G.phase === "run" && cl > 13 && !b.dnf && Math.random() < .3 && G.cfg.safetyCar !== false) aiCrashOut(G, b, a);
           if (G.phase === "run" && cl > 8 && b.fwOff == null) { b.fwD = (b.fwD || 0) + (cl - 8) * .12; if (b.fwD >= .6) b.fwOff = Math.random() < .5 ? 0 : 1; G.aiBang = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, h: b.h, v: a.v, k: Math.min(1, (cl - 5) / 10), t: G.clock }; }
           b.dist = a.dist - L; b.v = Math.min(b.v, a.v - .3); placeAI(G, b);
         }
@@ -1588,7 +1601,7 @@
     const zoneM = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, toneMapped: false });
     scene.add(new THREE.Mesh(ribbon(tr, HW + .1, HW + .35, .03, 10, i => tr.zones[i] && !near(i, 2)), zoneM), new THREE.Mesh(ribbon(tr, -HW - .1, -HW - .35, .03, 10, i => tr.zones[i] && !near(i, 2)), zoneM));
     // concrete walls with a catch fence on top; tyre walls at the big braking zones
-    const cc = RR.concrete(), adT = (() => { const names = [["VELOCE", "#e10600", "#fff"], ["NOVA FUEL", "#111827", "#facc15"], ["ORBIT", "#f1f5f9", "#1d4ed8"], ["APEX TYRES", "#facc15", "#111"], ["ZEPHYR", "#0f766e", "#fff"], ["KINETIC", "#1e1b4b", "#a5b4fc"], ["APEXION", "#f1f5f9", "#e10600"], ["HALCYON", "#7c2d12", "#fed7aa"]];
+    const cc = RR.concrete(), adT = (() => { const names = [["VELOCE", "#e10600", "#fff"], ["NOVA FUEL", "#111827", "#facc15"], ["ORBIT", "#f1f5f9", "#1d4ed8"], ["APEX TYRES", "#facc15", "#111"], ["ZEPHYR", "#0f766e", "#fff"], ["KINETIC", "#1e1b4b", "#a5b4fc"], ["CORSARO", "#f1f5f9", "#e10600"], ["HALCYON", "#7c2d12", "#fed7aa"]];
         const c = document.createElement("canvas"); c.width = 2048; c.height = 64; const x = c.getContext("2d"); names.forEach(([n, bg, fg], i) => { x.fillStyle = bg; x.fillRect(i * 256, 0, 256, 64); x.fillStyle = fg; x.font = "900 italic 34px -apple-system,Arial"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(n, i * 256 + 128, 34); x.fillStyle = "rgba(0,0,0,.25)"; x.fillRect(i * 256 + 254, 0, 2, 64); });
         const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.repeat.set(1 / 12, 1); return t; })();
     const conM = std({ map: adT, roughness: .55, side: THREE.DoubleSide, envMapIntensity: .4 }); cc.map.repeat.set(1, 1);
@@ -1756,6 +1769,14 @@
     // the pit lane's surfaces, lines and signs are laid out along the pit path on purpose: never cleared away as
     // "on the road" (its buildings are still checked piece by piece)
     scene.children.slice(pit0).forEach(o => { if (!o.isGroup) o.userData.overRoad = true; });
+    // marshal light panels round the lap (yellow, red, green, flashing for double yellow), facing the cars coming
+    { const FL = scene.userData.flagLights = [], poleM = std({ color: 0x4b5563, roughness: .6 }), boxM = std({ color: 0x111317, roughness: .5 });
+      for (let d = 140; d < tr.len - 80; d += 290) { if (pitSpOf(tr, d) != null || inPitGap(tr, d)) continue;
+        const p = at(tr, d / tr.len), o = -(WO + 1.2), x = p.x - Math.sin(p.ang) * o, z = p.y + Math.cos(p.ang) * o, g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = Math.atan2(-Math.cos(p.ang), -Math.sin(p.ang)); scene.add(g);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .07, 3.4, 8), poleM); pole.position.y = 1.7; g.add(pole);
+        const bx = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1, .18), boxM); bx.position.set(0, 3.5, 0); g.add(bx);
+        const m = new THREE.MeshBasicMaterial({ color: 0x0b0c0e, toneMapped: false }), led = new THREE.Mesh(new THREE.PlaneGeometry(1.32, .82), m); led.position.set(0, 3.5, .095); g.add(led);
+        FL.push({ d, m, k: "" }); } }
     // marshal posts around the lap: a small cabin behind the barrier, marshals in orange with flags
     if (RR.mode() === "ultra") { const cabM = std({ color: 0xe5e7eb, roughness: .6 }), roofM = std({ color: 0xf97316, roughness: .5 }), flagY = std({ color: 0xfacc15, roughness: .7, side: THREE.DoubleSide });
       for (let d = 220, k = 0; d < tr.len - 300 && k < 14; d += 420, k++) { if (pitSpOf(tr, d) != null || inPitGap(tr, d)) continue;
@@ -1766,7 +1787,7 @@
         const num = new THREE.Mesh(new THREE.PlaneGeometry(.9, .5), new THREE.MeshStandardMaterial({ map: (() => { const c = document.createElement("canvas"); c.width = 128; c.height = 72; const q = c.getContext("2d"); q.fillStyle = "#fff"; q.fillRect(0, 0, 128, 72); q.fillStyle = "#111"; q.font = "900 54px Arial"; q.textAlign = "center"; q.textBaseline = "middle"; q.fillText(String(k + 1), 64, 40); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })() }));
         num.position.set(0, 1.7, sd * .79); if (sd > 0) num.rotation.y = Math.PI; post.add(num);
         [[-.7, 0], [.6, 1]].forEach(([dx, fl]) => { const m = RR.crewman("#f97316", "#f8fafc"); m.idle = "stand"; m.root.position.set(dx, 0, sd * .35); m.root.rotation.y = sd > 0 ? Math.PI : 0; m.root.userData.rigid = 1; post.add(m.root); garCrew.push(m);
-          if (fl) { const f = new THREE.Mesh(new THREE.PlaneGeometry(.55, .4), flagY); f.position.set(dx + .25, 1.35, sd * .55); post.add(f); } });
+          if (fl) { const f = new THREE.Mesh(new THREE.PlaneGeometry(.55, .4), flagY); f.position.set(dx + .25, 1.35, sd * .55); f.visible = false; post.add(f); (scene.userData.mflags = scene.userData.mflags || []).push({ m: f, d }); } });
       } }
     // braking boards: 150, 100 and 50 m before every big stop, on the outside of the corner, like a real circuit, so
     // you can learn your braking points (they're also where the racing line turns red when you're on the limit)
@@ -1987,6 +2008,11 @@
     V.P.fx.uniforms.uBlur.value = GP.settings().blur === false || (G.replay && G.replay.photo) || G.show ? 0 : G.cam === "chase" || G.cam === "far" || G.cam === "tcam" ? U.clamp((c.v - 55) / 40, 0, 1) * .55 + (G.boost ? .25 : 0) : U.clamp((c.v - 60) / 50, 0, 1) * .3;
     const LS = lampState(G); V.lamps.forEach(L => { const on = L.c === "rep" ? LS.rep[L.k] : LS[L.c][L.k]; if (L.c === "rep") L.m.emissive.setHex(on === "b" ? 0x2f6bff : on === "g" ? 0x18e05a : 0xff1a12); L.m.emissiveIntensity = on ? 9 : 0; });
     updateCrews(V, G, dt); (V.envTick || []).forEach(f => f(G.clock));
+    { const FL = V.scene.userData.flagLights, MF = V.scene.userData.mflags, blink = Math.floor(G.clock * 3) % 2, S = G.sc && G.clock >= G.sc.t0;
+      if (FL && G.mode === "race") FL.forEach(L => { const y = yellowAt(G, L.d + 120); let k = G.red ? "r" : S ? "y" : y === 2 ? (blink ? "y" : "") : y ? "y" : "";
+        if (!k && L.was && G.clock - L.was < 3) k = "g"; if (k === "y" || k === "r") L.was = G.clock;
+        if (k !== L.k) { L.k = k; L.m.color.setHex(k === "r" ? 0xff1a12 : k === "y" ? 0xffd21a : k === "g" ? 0x18e05a : 0x0b0c0e); } });
+      if (MF && G.mode === "race") MF.forEach(F => { const on = !!(G.red || S || yellowAt(G, F.d + 120)); F.m.visible = on; if (on) F.m.rotation.y = Math.sin(G.clock * 9 + F.d) * .5; }); }
     V.debris = V.debris || []; if (!c.pit) suspend(V, G, dt); syncDamage(V, G); stepDebris(V, dt);
     if (G.hit && G.hit.t !== V.hitT) { V.hitT = G.hit.t; shards(V, G, G.hit.k); }
     V.garCrew.forEach((m, i) => GP.Real.crewPose(m, m.idle, dt));
@@ -2076,7 +2102,7 @@
       // engine: main order, half order (body), 1.5 order (growl) -> soft saturation -> body boost -> low-pass that opens with load
       const shaper = ac.createWaveShaper(), curve = new Float32Array(2048); for (let i = 0; i < 2048; i++) { const x = i / 1024 - 1; curve[i] = Math.tanh(x * 1.5) / Math.tanh(1.5); } shaper.curve = curve; shaper.oversample = "2x";
       const pre = gain(.9), body = filt("peaking", 220, 1, 4), eLP = filt("lowpass", 2000, .6), eng = gain(0);
-      const voices = [[1, .55], [.5, .28], [1.5, .12], [2, .1]].map(([mul, g]) => { const o = ac.createOscillator(); o.setPeriodicWave(wave); const gg = gain(g); o.connect(gg); gg.connect(pre); o.start(); return { o, mul }; });
+      const voices = [[1, .55], [.5, .28], [1.5, .12], [2, .1]].map(([mul, g]) => { const o = ac.createOscillator(); o.setPeriodicWave(wave); const gg = gain(g); o.connect(gg); gg.connect(pre); o.start(); return { o, mul, g: gg }; });
       pre.connect(shaper); shaper.connect(body); body.connect(eLP); eLP.connect(eng); eng.connect(out);
       // intake / exhaust breath: noise around the firing frequency
       const rasp = noise(), rBP = filt("bandpass", 600, 1.2), rG = gain(0); rasp.connect(rBP); rBP.connect(rG); rG.connect(out);
@@ -2092,7 +2118,12 @@
       const ovLP = filt("lowpass", 1400, .5), ovG = gain(0), ovP = ac.createStereoPanner ? ac.createStereoPanner() : null; ovPre.connect(ovLP); ovLP.connect(ovG); if (ovP) { ovG.connect(ovP); ovP.connect(out); } else ovG.connect(out);
       // the radio: static under the engineer's voice
       const st = noise(), stBP = filt("bandpass", 1800, .8), stG = gain(0); st.connect(stBP); stBP.connect(stG); stG.connect(comp);
-      G.au = { ac, out, voices, eLP, eng, rBP, rG, tw, twG, sqG, sqBP, kbG, kbAmt, wdG, ov, ovG, ovP, ovLP, gear: 0, cut: 0, buf, EN, stG, jit: 0, rnG };
+      // the crowd: a soft roar by the grandstands that swells on overtakes and at the finish
+      const cr = noise(), crBP = filt("bandpass", 650, .45), crG = gain(0); cr.connect(crBP); crBP.connect(crG); crG.connect(out);
+      // each engine maker sounds a little different (pitch and how much growl)
+      let eh = 7; for (const ch of String(G.opts.engine || (G.opts.look && G.opts.look.name) || "")) eh = (eh * 31 + ch.charCodeAt(0)) >>> 0;
+      const pm = 1 + ((eh % 9) - 4) * .008; voices.forEach((v, i) => { if (i === 2) v.g && v.g.gain && (v.g.gain.value *= .7 + (eh % 5) * .15); });
+      G.au = { ac, out, voices, eLP, eng, rBP, rG, tw, twG, sqG, sqBP, kbG, kbAmt, wdG, ov, ovG, ovP, ovLP, gear: 0, cut: 0, buf, EN, stG, jit: 0, rnG, crG, pm };
     } catch (e) { G.au = null; }
   }
   // a one-off hit: a thump and a crunch
@@ -2100,6 +2131,12 @@
     const A = G.au; if (!A) return; const ac = A.ac, t = ac.currentTime, n = ac.createBufferSource(); n.buffer = A.buf;
     const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 400 + 1800 * k; const g = ac.createGain(); g.gain.setValueAtTime(.8 * (.4 + k), t); g.gain.exponentialRampToValueAtTime(.001, t + .25 + k * .5);
     n.connect(lp); lp.connect(g); g.connect(A.out); n.start(t); n.stop(t + 1);
+  }
+  // a wheel gun: a sharp, buzzy rattle
+  function audioGun(A) {
+    const ac = A.ac, t = ac.currentTime, n = ac.createBufferSource(); n.buffer = A.buf; const hp = ac.createBiquadFilter(); hp.type = "bandpass"; hp.frequency.value = 2600 + Math.random() * 900; hp.Q.value = 2.5;
+    const g = ac.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.22, t + .005); g.gain.exponentialRampToValueAtTime(.0001, t + .05);
+    n.connect(hp); hp.connect(g); g.connect(A.out); n.start(t, Math.random()); n.stop(t + .08);
   }
   // a pop on the overrun: a short, dull bang
   function audioPop(A, k) {
@@ -2114,7 +2151,7 @@
     if (g.gear !== A.gear) { const up = g.gear > A.gear; A.gear = g.gear; A.cut = t + (up ? .045 : .08); if (!up && c.v > 15) A.blip = t + .1; }
     const rpm = c.rev ? .2 + Math.min(.3, Math.abs(c.vr || 0) / 20) : c.pit || G.limiter ? .4 + Math.sin(t * 30) * .02 : G.held && (G.phase === "lights" || G.phase === "prestart") ? .5 + thr * .3 : g.rpm;
     A.jit += (Math.random() - .5) * .004; A.jit *= .9;
-    const rev = EN.lo + (EN.hi - EN.lo) * U.clamp(rpm + (A.blip > t ? .08 : 0), 0, 1.02), f = rev / 60 * EN.per * (1 + A.jit);
+    const rev = EN.lo + (EN.hi - EN.lo) * U.clamp(rpm + (A.blip > t ? .08 : 0), 0, 1.02), f = rev / 60 * EN.per * (1 + A.jit) * (A.pm || 1);
     A.voices.forEach(v => v.o.frequency.setTargetAtTime(f * v.mul, t, A.cut > t ? .008 : .02));
     const load = A.cut > t ? .3 : .3 + .7 * thr, ins = G.cam === "cockpit" || G.cam === "tcam";
     A.eng.gain.setTargetAtTime(G.paused ? 0 : (.28 + .42 * load) * (G.radioOn ? .55 : 1), t, A.cut > t ? .01 : .03);
@@ -2139,6 +2176,11 @@
       if (A.ovP) A.ovP.pan.setTargetAtTime(U.clamp(-dx * Math.sin(c.h) + dy * Math.cos(c.h), -8, 8) / 8, t, .06);
     } else A.ovG.gain.setTargetAtTime(0, t, .1);
     A.stG.gain.setTargetAtTime(G.radioOn && !G.paused ? .018 : 0, t, .05);
+    // crowd near the start/finish straight (and wherever the big stands are), louder for a moment after big moments
+    if (A.crG) { const len = G.tr.len, s0 = ((c.s % len) + len) % len, near = Math.min(s0, len - s0) < 380 ? 1 - Math.min(s0, len - s0) / 380 : 0, cheer = G.cheerT && G.clock - G.cheerT < 3 ? 1 - (G.clock - G.cheerT) / 3 : 0;
+      A.crG.gain.setTargetAtTime(G.paused || G.mode !== "race" ? 0 : .02 + near * .05 + cheer * .07, t, .4); }
+    // wheel guns in your pit stop
+    if (c.pit && c.pit.ph === "stop" && !c.pit.garage && !G.paused) { const el = (c.pit.stop || 0) - (c.pit.t || 0); if (el < 2.2 && el > .15 && Math.random() < .45) audioGun(A); }
     if (G.hit && G.hit.t !== A.hitT) { A.hitT = G.hit.t; audioHit(G, G.hit.k); }
     A.out.gain.setTargetAtTime(G.muted || G.paused ? 0 : .26, t, .05);
   }
@@ -2234,7 +2276,7 @@
     G.paused = true; hushRadio(); if (G.au) G.au.out.gain.setTargetAtTime(0, G.au.ac.currentTime, .05);
     const race = G.mode === "race";
     centerCard(`<div class="pt-title">${title || "Paused"}</div>${sub ? `<div class="pt-meta">${sub}</div>` : `<div class="pt-meta">${U.esc(G.opts.title || "")}${race ? ` · lap ${Math.min(G.laps, Math.floor(G.car.dist / G.tr.len) + 1)} of ${G.laps}` : ""}${G.pen ? ` · +${G.pen} s in penalties` : ""}</div>`}
-      <div class="pt-menu"><button class="pt-go" data-a="trk:resume">${title ? "Carry on" : "Resume"}</button>${G.cfg.flashback !== false && G.fb && G.fb.length > 1 ? `<button class="pt-go ${title ? "" : "ghost"}" data-a="trk:fb">⏪ Flashback</button>` : ""}<button class="pt-go ghost" data-a="trk:replay">▶ Replay</button><button class="pt-go ghost" data-a="trk:tel">📈 Telemetry</button><button class="pt-go ghost" data-a="trk:setup">🔧 Car setup</button><button class="pt-go ghost" data-a="trk:retry">↺ Restart ${race ? "race" : "session"}</button>${race ? `<button class="pt-go ghost" data-a="trk:retire">🏳 Retire</button>` : `<button class="pt-go ghost" data-a="trk:garage">🔧 Back to the pits${G.terminal ? " (new car)" : ""}</button>`}${race && V3ok() ? `<button class="pt-go ghost" data-a="trk:tv">📺 ${G.tv && G.tv.on ? "Take back control" : "Watch as a TV broadcast"}</button>` : ""}<button class="pt-go ghost" data-a="trk:quit">Quit to menu</button><button class="pt-go ghost" data-a="bug:open">🐞 Report a bug</button></div>
+      <div class="pt-menu"><button class="pt-go" data-a="trk:resume">${title ? "Carry on" : "Resume"}</button>${G.cfg.flashback !== false && G.fb && G.fb.length > 1 ? `<button class="pt-go ${title ? "" : "ghost"}" data-a="trk:fb">⏪ Flashback</button>` : ""}<button class="pt-go ghost" data-a="trk:replay">▶ Replay</button><button class="pt-go ghost" data-a="trk:tel">📈 Telemetry</button>${GP.Board && G.tr.real ? `<button class="pt-go ghost" data-a="trk:board">🏆 Leaderboard</button>` : ""}<button class="pt-go ghost" data-a="trk:setup">🔧 Car setup</button><button class="pt-go ghost" data-a="trk:retry">↺ Restart ${race ? "race" : "session"}</button>${race ? `<button class="pt-go ghost" data-a="trk:retire">🏳 Retire</button>` : `<button class="pt-go ghost" data-a="trk:garage">🔧 Back to the pits${G.terminal ? " (new car)" : ""}</button>`}${race && V3ok() ? `<button class="pt-go ghost" data-a="trk:tv">📺 ${G.tv && G.tv.on ? "Take back control" : "Watch as a TV broadcast"}</button>` : ""}<button class="pt-go ghost" data-a="trk:quit">Quit to menu</button><button class="pt-go ghost" data-a="bug:open">🐞 Report a bug</button></div>
       <div class="pt-meta" style="font-size:12px;opacity:.7">Esc to resume</div>`);
     document.getElementById("ptCenter").classList.add("pause");
   }
@@ -2254,6 +2296,7 @@
     if (e.repeat) return;
     if (G.replay) { if (e.code === "Space") { e.preventDefault(); if (!G.replay.play && G.replay.i >= G.rp.frames.length - 1) G.replay.i = 0; G.replay.play = !G.replay.play; replayUI(G); } if (e.code === "Escape") { e.preventDefault(); replayClose(G); } if (e.code === "KeyH") { const w = document.getElementById("ptw"); if (w) w.classList.toggle("noui"); } if (e.code === "ArrowLeft") G.replay.i = Math.max(0, G.replay.i - 40); if (e.code === "ArrowRight") G.replay.i = Math.min(G.rp.frames.length - 1, G.replay.i + 40); return; }
     if (e.code === "KeyQ" || e.code === "KeyV") { e.preventDefault(); askMenu(G); return; }
+    if (!G.askOpen && G.reply && G.clock < G.reply.until && /^Digit[1-3]$/.test(e.code)) { e.preventDefault(); replyPick(G, +e.code.slice(5) - 1); return; }
     if (G.askOpen && /^Digit[1-8]$/.test(e.code)) { e.preventDefault(); answer(G, ASK[+e.code.slice(5) - 1][0]); return; }
     if (e.code === "KeyF" || e.code === "Backspace") { e.preventDefault(); if (G.phase === "run") flashback(G); return; }
     const map = { KeyR: "reset", KeyC: "cam", KeyE: "aero", ShiftLeft: "ot", ShiftRight: "ot", KeyO: "ot", KeyP: "box", KeyT: "tyre", Tab: "mfd", KeyL: "limiter", Escape: "pause" };
@@ -2265,12 +2308,32 @@
   });
   document.addEventListener("keyup", e => { if (!G) return; if (G && G.p2 && e.code.startsWith("Arrow")) { keys2[KEY[e.code]] = false; e.preventDefault(); return; } if (KEY[e.code]) { keys[KEY[e.code]] = false; e.preventDefault(); } if (e.code === "KeyB") { keys.lookB = false; G.lookBack = false; } });
   // controller: left stick steers, triggers are throttle and brake; A start, Y aero, LB overtake, X box, RB camera, B reset, L3 look back, D-pad MFD
+  // ---------- touch controls (phones and tablets) ----------
+  // Left thumb: drag left and right anywhere in the bottom-left to steer (it springs back when you let go).
+  // Right thumb: brake and throttle pedals. Small buttons along the top for pause, camera, Straight Line Mode, Overtake and box.
+  const isTouch = () => { try { return matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 1 && !matchMedia("(pointer: fine)").matches); } catch (e) { return false; } };
+  function touchControls(G) {
+    const w = document.getElementById("ptw"); if (!w) return; w.classList.add("touch");
+    const el = document.createElement("div"); el.id = "ptTouch"; el.className = "pt-touch";
+    el.innerHTML = `<div class="tc-steer" id="tcSteer"><i id="tcKnob"></i><span>◀ steer ▶</span></div><div class="tc-btns"><button data-k="pause">II</button><button data-k="cam">📷</button><button data-k="aero">SLM</button>${G.mode === "race" ? `<button data-k="ot">⚡</button><button data-k="box">BOX</button>` : ""}</div>
+      <div class="tc-ped"><button class="tc-brk" id="tcBrk">BRAKE</button><button class="tc-thr" id="tcThr">GAS</button></div>`;
+    w.appendChild(el);
+    const T = G.touchIn = { on: false, sx: 0, thr: 0, brk: 0 }, st = el.querySelector("#tcSteer"), knob = el.querySelector("#tcKnob"); let sid = null, x0 = 0;
+    const upd = () => { T.on = !!(sid != null || T.thr || T.brk); knob.style.transform = `translateX(${T.sx * 70}px)`; };
+    st.addEventListener("pointerdown", e => { e.preventDefault(); sid = e.pointerId; x0 = e.clientX; st.setPointerCapture(e.pointerId); audioOn(G); if (G.phase === "ready") act("start"); upd(); });
+    st.addEventListener("pointermove", e => { if (e.pointerId !== sid) return; T.sx = U.clamp((e.clientX - x0) / 90, -1, 1); upd(); });
+    const end = e => { if (e.pointerId !== sid) return; sid = null; T.sx = 0; upd(); }; st.addEventListener("pointerup", end); st.addEventListener("pointercancel", end);
+    [["tcThr", "thr"], ["tcBrk", "brk"]].forEach(([id, k]) => { const b = el.querySelector("#" + id);
+      b.addEventListener("pointerdown", e => { e.preventDefault(); b.setPointerCapture(e.pointerId); T[k] = 1; b.classList.add("on"); audioOn(G); if (G.phase === "ready") act("start"); upd(); });
+      const off = () => { T[k] = 0; b.classList.remove("on"); upd(); }; b.addEventListener("pointerup", off); b.addEventListener("pointercancel", off); });
+    el.querySelectorAll(".tc-btns button").forEach(b => b.addEventListener("pointerdown", e => { e.preventDefault(); act(b.dataset.k); }));
+  }
   function pollPad(G) {
     const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
     if (G.p2) { const p2p = pads.length >= 2 ? pads[1] : pads[0]; G.p2.pad = p2p ? padAxes(p2p) : null;
       if (p2p) { const b2 = !!(p2p.buttons[2] && p2p.buttons[2].pressed); if (b2 && !G.p2.padBox) p2Box(G); G.p2.padBox = b2; }
       if (pads.length < 2) { G.pad = null; return; } }
-    const gp = pads[0] || null; if (!gp) { G.pad = null; return; }
+    const gp = pads[0] || null; if (!gp) { G.pad = G.touchIn && G.touchIn.on ? G.touchIn : null; return; }
     const { sx, thr, brk } = padRead(gp, G.cfg);
     rumble(G, gp);
     const btn = i => gp.buttons[i] && gp.buttons[i].pressed;
@@ -2439,6 +2502,7 @@
         <div class="pt-bar"><button data-a="trk:view">C · ${CAM_N[G.cam]}</button><label><input type="checkbox" id="drvhint" ${G.hints ? "checked" : ""}> Racing line</label><label><input type="checkbox" id="drvaero" ${G.autoAero ? "checked" : ""}> Auto aero</label><button data-a="trk:quit">${mode === "practice" ? "End session" : "Quit"}</button></div>
       </div>`, "game");
     md.dataset.lock = "1"; if (G.p2) document.getElementById("ptw").classList.add("split");
+    if (isTouch() && !G.p2) touchControls(G);
     document.getElementById("drvhint").onchange = e => { G.hints = e.target.checked; };
     document.getElementById("drvaero").onchange = e => { G.autoAero = e.target.checked; };
     syncView();
@@ -2620,7 +2684,8 @@
       if (G.phase === "run" && G.goT != null && G.react == null) { const k = keyNow(); if (k.up || (k.thr || 0) > .5) { G.react = G.clock - G.goT; const r = G.react; flash(G, r < .02 ? "Clean launch" : `Reaction ${r.toFixed(3)} s · ${r < .22 ? "Rocket launch" : r < .4 ? "Good launch" : "Slow getaway"}`, r < .4 ? "good" : "bad", 2.5); } }
       if (G.phase === "run") { telRecord(G); sectors(G, before); fbRecord(G); }
       if (G.p2) p2Step(G, h);
-      if (G.mode === "race" && G.phase === "run") { scStep(G, h); broadcastRadio(G); }
+      if (G.mode === "race" && G.phase === "run") { scStep(G, h); flagStep(G, h); broadcastRadio(G); }
+      if (G.mode === "race" && G.red) { redStep(G, h); if (!G) return; }
       if (G.tv && G.tv.on) tvTick(G, h);
       if (G.mode === "race") {
         if (!G.held && G.phase !== "form") G.raceT += h;
@@ -2662,8 +2727,8 @@
     if (!G.noHyb && ahead && (ahead.dist - c.dist) / Math.max(c.v, 30) < 1 && lapNow >= 1) { G.otLap = lapNow; radio(G, `Overtake is available. ${U.esc(ahead.ab)} is within a second.`); if (G.assist) G.boost = G.bat > .1; }
     else if (behind && (c.dist - behind.dist) / Math.max(behind.v, 30) < 1 && lapNow >= 1) radio(G, `${behind.ab} is within a second. Defend.`);
     if (lapNow === G.laps - 1) radio(G, "Final lap. Bring it home.");
-    else if (G.tyre.w > .7 && !G.boxReq && lapNow < G.laps - 1) radio(G, `Tyres are ${Math.round(G.tyre.w * 100)}% worn. Box this lap? Press P.`, 5);
-    else if (G.dmg.fw > .25 && !G.boxReq && lapNow < G.laps - 1) radio(G, `Front wing is ${Math.round(G.dmg.fw * 100)}% damaged. Box? Press P.`, 5);
+    else if (G.tyre.w > .7 && !G.boxReq && lapNow < G.laps - 1) radioAsk(G, `Tyres are ${Math.round(G.tyre.w * 100)}% worn. Box this lap?`, [[`Box for ${TY[G.next].n}s`, () => { G.boxReq = true; }, "Box, box. We're ready."], ["One more lap", () => { }, "Okay, one more. Push."], ["What do the others do?", () => { }, "Most of the cars around you have stopped already. We'd box."]]);
+    else if (G.dmg.fw > .25 && !G.boxReq && lapNow < G.laps - 1) radioAsk(G, `Front wing is ${Math.round(G.dmg.fw * 100)}% damaged. Box for a new nose?`, [["Yes, box", () => { G.boxReq = true; }, "Copy. New nose and tyres, box this lap."], ["No, it's fine", () => { }, "Okay. Watch the balance in the fast corners."]]);
     const pos = standingsNow(G).findIndex(x => x.mine) + 1;
     if (G.lastPos && pos < G.lastPos && !G.radioMsg) radio(G, `P${pos}. Good job.`, 2.5);
     G.lastPos = pos;
@@ -2683,7 +2748,8 @@
       const t = G.lapT; G.lapsDone.push(t);
       const pb = t < (G.best || 1e9);
       if (G.best) G.delta = { d: t - G.best, until: G.clock + 3 };
-      if (pb) { G.best = t; G.bestSplits = G.splits.slice(); G.ghost = { s: G.rec.slice(), i: 0 }; ghostSave(G, t); }
+      if (pb) { G.best = t; G.bestSplits = G.splits.slice(); G.ghost = { s: G.rec.slice(), i: 0 }; ghostSave(G, t);
+        if (GP.Board && !G.bot && G.tr.real && !G.lapBad) { const cr = G.opts.car || {}; GP.Board.submit(G.tr.id, t, { car: ((cr.power || 80) + (cr.aero || 80) + (cr.chassis || 80)) / 3, mode: G.mode }); } }
       if (GP.Profile && !G.bot && GP.Profile.lap(G.tr.id, t, G.opts.year) && pb) flash(G, `Personal best at ${G.tr.name || "this track"}!`, "good", 2.5);
       flash(G, `${pb ? "New best! " : ""}${fmt(t)} · ${(t / G.opt * 100).toFixed(1)}% of perfect`, pb ? "good" : "", 3);
     } else if (G.lapOn) flash(G, "Lap not counted: you missed part of the track", "bad", 3);
@@ -2864,6 +2930,14 @@
     const wxe = $("ptWx"); if (wxe && G.wx && !(G._wxT > G.clock - .5 && G._wxT <= G.clock)) { G._wxT = G.clock; const W = G.wx, t = G.raceT || 0, ic = W.rain > .55 ? "⛈" : W.rain > .05 ? "🌧" : t < W.t0 ? "⛅" : "☀", fc = t < W.t0 ? (W.t0 - t < (G.opt || 90) * 2 ? `Rain in ~${Math.max(1, Math.round((W.t0 - t) / 60))} min` : "Dry for now") : W.rain > .55 ? "Heavy rain" : W.rain > .05 ? "Light rain" : W.weff > .1 ? "Drying" : "Dry";
       wxe.hidden = false; wxe.innerHTML = `<span class="ic">${ic}</span><div><b>${fc}</b><i><u style="width:${Math.round(W.weff * 100)}%"></u></i><em>Track ${Math.round(W.weff * 100)}% wet</em></div>`; }
     const sc = $("ptSC"); if (sc) { const S = G.sc; if (S && G.clock >= S.t0) { sc.className = "f1-sc show " + S.type.toLowerCase(); sc.innerHTML = S.type === "VSC" ? `<b>VSC</b><span>${S.ending ? "ENDING" : "VIRTUAL SAFETY CAR"}</span><em class="${S.delta >= 0 ? "ok" : "bad"}">${S.delta >= 0 ? "+" : "−"}${Math.abs(S.delta).toFixed(1)}</em>` : `<b>SC</b><span>${S.inLap ? "SAFETY CAR IN THIS LAP" : "SAFETY CAR"}</span>${S.giveT ? `<em class="bad">GIVE THE PLACE BACK</em>` : ""}`; } else if (S && G.clock < S.t0) { sc.className = "f1-sc show yel"; sc.innerHTML = `<b>⚑</b><span>YELLOW FLAG</span>`; } else sc.className = "f1-sc"; }
+    if (G.reply && G.clock > G.reply.until) { G.reply = null; const rp = $("ptReply"); if (rp) rp.classList.remove("show"); }
+    { // flags: a chip under the timer (red, double yellow, yellow, blue, then green for a moment once the track's clear)
+      const w = $("ptw"); let fe = $("ptFlag"); if (!fe && w) { fe = document.createElement("div"); fe.id = "ptFlag"; fe.className = "pt-flag"; w.appendChild(fe); }
+      if (fe) { const F = G.flags || {}, lv = F.lv || 0; let k = "", t = "";
+        if (G.red) { k = "red"; t = "RED FLAG"; } else if (lv === 2) { k = "y2"; t = "DOUBLE YELLOW"; } else if (lv === 1) { k = "y"; t = "YELLOW FLAG"; } else if (F.blue) { k = "blue"; t = "BLUE FLAG"; }
+        if (k) F.lastK = k, F.clearT = G.clock; else if (F.lastK && F.lastK !== "blue" && G.clock - (F.clearT || 0) < 2.5) { k = "green"; t = "TRACK CLEAR"; }
+        const html = k ? `<i></i><b>${t}</b>${F.give ? "<span>GIVE THE PLACE BACK</span>" : ""}` : "";
+        if (fe._h !== html) { fe._h = html; fe.innerHTML = html; fe.className = "pt-flag" + (k ? " show " + k : ""); } } }
     const dl = $("ptDelta");
     if (G.delta && G.delta.until > G.clock) { dl.textContent = fmtD(G.delta.d); dl.className = "pt-delta " + (G.delta.d <= 0 ? "good" : "bad"); } else dl.textContent = "";
     // dashboard: rev lights, gear, speed, battery, aero mode, Overtake
@@ -2926,7 +3000,7 @@
       <div class="row" style="gap:10px;justify-content:center"><button class="pt-go ghost" data-a="trk:replay">▶ Replay</button><button class="pt-go ghost" data-a="trk:tel">📈 Telemetry</button><button class="pt-go ghost" data-a="trk:retry">Try again</button><button class="pt-go" data-a="trk:done">${g.best ? "Use this lap" : "Let the sim qualify"}</button></div>`);
   }
   function endRace() {
-    G.phase = "done"; G.endShown = true;
+    G.phase = "done"; G.endShown = true; G.cheerT = G.clock;
     if (G.retired) G.myFin = null; else if (G.pen) G.myFin += G.pen;
     // rivals still running: work out when they'd have finished at their pace
     G.ai.forEach(a => { if (a.dnf) { a.fin = null; return; } if (a.fin == null) a.fin = G.raceT + (a.pit ? (a.pit.ph === "stop" ? a.pit.t : 0) + 12 : 0) + (G.laps * G.tr.len - a.dist) / (G.tr.len / (a.prof.T / a.k)); if (a.pen && !a.penDone) { a.fin += a.pen; a.penDone = true; } });
@@ -2962,6 +3036,7 @@
     } else g.opts.onDone && g.opts.onDone({ best: g.best, opt: g.opt, ratio: g.best ? g.best / g.opt : null, laps: g.lapsDone });
   }
   GP.on("trk:begin", () => act("start"));
+  GP.on("trk:board", () => { if (!G) return; const id = G.tr.id, nm = G.tr.name; finish(true); setTimeout(() => GP.Board && GP.Board.open(id, nm), 60); });
   GP.on("trk:done", () => finish(true));
   GP.on("trk:quit", () => finish(false));
   GP.on("trk:view", () => act("cam"));
@@ -3046,7 +3121,7 @@
   // queues up behind it, no overtaking, until "Safety car in this lap" and a restart at the line.
   function planIncident(G) {
     if (G.mode !== "race" || G.cfg.safetyCar === false || G.laps < 3 || !G.ai.length) return;
-    if (Math.random() > (G.wet ? .6 : .4)) return;
+    if (Math.random() > (G.wet ? .8 : .6)) return;
     const a = G.ai[Math.floor(Math.random() * G.ai.length)], lap = 1 + Math.floor(Math.random() * Math.max(1, G.laps - 2));
     G.inc = { a, at: lap * G.tr.len + (.15 + Math.random() * .7) * G.tr.len, crash: Math.random() < .55 };
   }
@@ -3062,6 +3137,7 @@
       if (type === "SC") { const lead = standingsNow(G).find(x => !x.dnf && !x.pit && x.fin == null); G.sc.dist = (lead ? lead.dist : G.car.dist) + 220; G.sc.v = 0; }
       setTimeout(() => G && G.sc && fia(G, type === "SC" ? "SAFETY CAR DEPLOYED" : "VIRTUAL SAFETY CAR DEPLOYED", [type === "SC" ? "No overtaking. Queue up behind the Safety Car." : "Slow down: keep your delta positive. No overtaking."], { cls: "pen", secs: 7 }), 1800);
       G.sc.t0 += 1.8;
+      if (!G.car.pit && G.laps - Math.floor(G.car.dist / G.tr.len) > 2) setTimeout(() => G && G.sc && radioAsk(G, `${type === "SC" ? "Safety car" : "VSC"}. Cheap pit stop if you want one. Box?`, [[`Box for ${TY[G.next].n}s`, () => { G.boxReq = true; }, "Box, box, box!"], ["Stay out", () => { }, "Okay, we stay out and keep track position."]], 10), 4200);
     }
     const S = G.sc; if (!S) return;
     const c = G.car;
@@ -3091,7 +3167,89 @@
       if (pos > S.pos0) S.pos0 = pos;
     }
   }
-  function clearSC(G) { if (G.inc && G.inc.a) G.inc.a.hide = true; G.sc = null; }
+  // ---------- flags: local yellows, double yellows, blue flags, red flag ----------
+  // Marshal sectors: a yellow covers the stretch from 200 m before the problem to just past it. A car stopped on track
+  // is a double yellow; a spin or a trip through the gravel a single one. Overtaking in a yellow zone means giving the
+  // place back (or a penalty). Two cars out in the same few seconds, or one very heavy crash, stops the race: red flag.
+  const YZ = [200, 60];
+  function addYellow(G, s, dbl, secs, key) {
+    const F = G.flags || (G.flags = { y: [] }), len = G.tr.len; s = ((s % len) + len) % len;
+    const old = key && F.y.find(y => y.key === key); if (old) { old.until = Math.max(old.until, G.clock + secs); old.dbl = old.dbl || dbl; return old; }
+    const y = { s, dbl, until: G.clock + secs, key, t0: G.clock }; F.y.push(y); return y;
+  }
+  function yellowAt(G, s) {
+    const F = G.flags; if (!F) return 0; const len = G.tr.len; let lv = 0;
+    for (const y of F.y) { let d = ((s - y.s) % len + len) % len; if (d > len / 2) d -= len; if (d > -YZ[0] && d < YZ[1]) lv = Math.max(lv, y.dbl ? 2 : 1); }
+    return lv;
+  }
+  function aiCrashOut(G, a, other) {
+    a.dnf = "Accident"; a.v = 0; a.lane = (a.lane >= 0 ? 1 : -1) * (HW + 4.5); placeAI(G, a); a.h += (Math.random() - .5) * 1.4;
+    const turn = turnAt(G, ((a.dist % G.tr.len) + G.tr.len) % G.tr.len);
+    fia(G, "INCIDENT", [`${carTag(G, a)}${other ? ", " + carTag(G, other) : ""}`, `Turn ${turn} · Collision`], { cls: "inv", secs: 6 });
+    radio(G, `${a.ab} is out at turn ${turn}! Yellow flags.`, 4);
+    const F = G.flags || (G.flags = { y: [] }); (F.outs = F.outs || []).push(G.clock);
+    // two cars out within a few seconds: red flag; otherwise the Safety Car (or the VSC if it's already in the gravel)
+    if (F.outs.filter(t => G.clock - t < 8).length >= 2 && !G.red && G.cfg.redFlags !== false && G.laps - Math.floor(G.car.dist / G.tr.len) > 2) { redFlag(G, "Multiple cars out at turn " + turn); return; }
+    if (!G.sc && !G.red) {
+      const type = Math.random() < .65 ? "SC" : "VSC"; G.sc = { type, t0: G.clock + 1.8, end: G.clock + 1.8 + (type === "SC" ? 45 + G.laps * 2 : 22 + Math.random() * 10), delta: 0, warn: 0, pos0: null, giveT: null };
+      if (type === "SC") { const lead = standingsNow(G).find(x => !x.dnf && !x.pit && x.fin == null); G.sc.dist = (lead ? lead.dist : G.car.dist) + 220; G.sc.v = 0; }
+      G.inc = G.inc || { done: true }; G.inc.extra = (G.inc.extra || []).concat([a]);
+      setTimeout(() => G && G.sc && fia(G, type === "SC" ? "SAFETY CAR DEPLOYED" : "VIRTUAL SAFETY CAR DEPLOYED", [type === "SC" ? "No overtaking. Queue up behind the Safety Car." : "Slow down: keep your delta positive. No overtaking."], { cls: "pen", secs: 7 }), 1800);
+    }
+  }
+  function flagStep(G, h) {
+    const F = G.flags || (G.flags = { y: [] }), c = G.car, len = G.tr.len;
+    F.y = F.y.filter(y => y.until > G.clock);
+    // sources: cars stopped on track (double yellow while they're there), spins and trips off the road (single)
+    G.ai.forEach(a => {
+      if (a.dnf && !a.hide && !a.pit) addYellow(G, a.dist, true, 1.5, "out" + a.d);
+      else if (a.mistake && G.clock - a.mistake < .2) addYellow(G, a.dist, false, 7, "mis" + a.d);
+    });
+    if (!c.pit && (c.off > .5 || (Math.abs(c.slip || 0) > .7 && c.v < 25))) addYellow(G, c.dist, c.v < 3, 7, "me");
+    if (G.terminal && !c.pit) addYellow(G, c.dist, true, 1.5, "meout");
+    // you in a yellow zone: lift, no overtaking
+    const lv = c.pit ? 0 : yellowAt(G, c.dist), pos = standingsNow(G).filter(x => !x.dnf).findIndex(x => x.mine);
+    if (lv && !F.inY) { F.inY = { pos, t: G.clock }; radio(G, lv === 2 ? "Double yellow ahead, car on track. Big lift, be ready to stop." : "Yellow flag. Careful, no overtaking.", 3); }
+    if (G.red) { F.give = null; F.inY = null; }
+    if (F.inY && lv && !G.red && pos < F.inY.pos && F.give == null && !(G.sc && G.clock >= G.sc.t0)) { F.give = { until: G.clock + 8, pos: F.inY.pos }; radio(G, "You passed under yellow! Give that place back.", 4); fia(G, "UNDER INVESTIGATION", [carTag(G), "Overtaking under yellow flags"], { cls: "inv", secs: 5 }); }
+    if (!lv && F.inY) F.inY = null;
+    if (F.give) { if (pos >= F.give.pos) { F.give = null; flash(G, "Place given back", "good", 2); } else if (G.clock > F.give.until) { F.give = null; addPen(G, 5, "Overtaking under yellow flags"); } }
+    if (lv === 2 && c.v > G.prof.v[c.idx] * .93 && !F.dyWarn) { F.dyWarn = G.clock; flash(G, "DOUBLE YELLOW: SLOW DOWN", "bad", 2); } else if (lv !== 2) F.dyWarn = 0;
+    F.lv = lv; if (F.lastPos != null && pos < F.lastPos && !c.pit) G.cheerT = G.clock; F.lastPos = pos;
+    // blue flag: a car a lap ahead right behind you on the road
+    const blue = G.ai.find(a => !a.pit && !a.dnf && a.dist - c.dist > len * .5 && (((c.dist - a.dist) % len) + len) % len < 60);
+    if (blue && !c.pit) { F.blueT = (F.blueT || 0) + h; if (F.blueT > .3 && !F.blueSaid) { F.blueSaid = true; radio(G, `Blue flags. ${blue.ab} is lapping you, let him by.`, 3); } if (F.blueT > 12) { F.blueT = 0; addPen(G, 5, "Ignoring blue flags"); } }
+    else { F.blueT = Math.max(0, (F.blueT || 0) - h * 2); if (!F.blueT) F.blueSaid = false; }
+    F.blue = !!blue;
+    // the leader under a big crash of yours: red flag for a really heavy hit
+    if (G.bigCrash && !F.bigSeen) { F.bigSeen = true; if (c.v < 3 && G.cfg.redFlags !== false && Math.random() < .5 && G.laps - Math.floor(c.dist / len) > 2 && !G.red) redFlag(G, "Heavy crash"); }
+  }
+  // ---------- red flag: everyone into the pit lane, then a standing restart from the grid ----------
+  function redFlag(G, why) {
+    G.red = { t0: G.clock, why, ph: "stop", order: standingsNow(G).filter(x => !x.dnf && x.fin == null && !x.mine2).map(x => x.mine ? "me" : x.d) }; G.sc = null; G.boost = false; G.slm = false;
+    fia(G, "RED FLAG", [why, "Session suspended. All cars to the pit lane."], { cls: "pen", secs: 8 }); flash(G, "🟥 RED FLAG", "bad", 4);
+    radio(G, "Red flag, red flag! Slow down and bring it into the pit lane.", 5);
+    if (G.tv && G.tv.on) { tvBanner(G, "red" + G.clock, "RED FLAG", why, "#e10600"); tvSay(G, "And that's a red flag. The race is stopped."); }
+  }
+  function redStep(G, h) {
+    const R = G.red, el = G.clock - R.t0;
+    if (R.ph === "stop" && el > 5) { R.ph = "black"; R.blackT = G.clock; const w = document.getElementById("ptw"); if (w) { let b = document.getElementById("ptRed"); if (!b) { b = document.createElement("div"); b.id = "ptRed"; b.className = "pt-red"; w.appendChild(b); } b.innerHTML = `<div><b>RED FLAG</b><span>${U.esc(R.why)}</span><em>The cars line up in the pit lane. Repairs and new tyres are allowed. The race restarts from the grid.</em></div>`; b.classList.add("show"); } }
+    if (R.ph === "black" && G.clock - R.blackT > 4.5) { R.ph = "go"; redRestart(G); const b = document.getElementById("ptRed"); if (b) b.classList.remove("show"); }
+  }
+  function redRestart(G) {
+    const tr = G.tr, len = tr.len, now = standingsNow(G), order = G.red.order.map(k => now.find(x => (k === "me" ? x.mine : x.d === k) && !x.dnf)).filter(Boolean), lead = now.find(x => !x.dnf), base = Math.ceil((lead ? lead.dist : G.car.dist) / len + .001) * len;
+    const gridS = i => -(i * 8 + 12);
+    G.ai.forEach(a => { if (a.dnf) a.hide = true; });
+    order.forEach((x, i) => {
+      const d = base + gridS(i), p = at(tr, (((d % len) + len) % len) / len), side = i % 2 ? -2.4 : 2.4;
+      if (x.mine) { const c = G.car; c.pit = null; c.dist = d; c.s = ((d % len) + len) % len; c.x = p.x - Math.sin(p.ang) * side; c.y = p.y + Math.cos(p.ang) * side; c.h = p.ang; c.v = 0; c.vy = 0; c.r = 0; c.ax = 0; c.ay = 0; c.steer = 0; c.lane = side; c.idx = nearest(tr, c.x, c.y).i;
+        G.dmg = DMG0(); G.terminal = false; G.bigCrash = false; G.tyre = newTyres(G.next || "M", 80); G.next = nextTyre(G.tyre.c); G.boxReq = false; G.limiter = false; G.inPL = false; G.myGrid = i; return; }
+      const a = G.ai.find(q => q.d === x.d); if (!a) return; a.pit = null; a.dist = d; a.v = 0; a.lane = a.laneT = side; a.rlk = 0; a.passT = 0; a.fwOff = null; a.fwD = 0; a.ty = { c: aiTyre(a), w: 0 }; placeAI(G, a);
+    });
+    G.red = null; G.flags = { y: [] }; G.held = true; G.phase = "lights"; G.lightT = 0; G.goAt = 5 + .2 + Math.random() * 1.2;
+    fia(G, "RESTART", ["Standing start from the grid.", "Positions as they were before the red flag."], { cls: "nfa", secs: 6 }); radio(G, "Okay, we restart from the grid. New tyres on. Big launch, let's go!", 5);
+  }
+  function clearSC(G) { if (G.inc && G.inc.a) G.inc.a.hide = true; if (G.inc && G.inc.extra) G.inc.extra.forEach(a => a.hide = true); G.sc = null; }
   // how fast a rival may go under the Safety Car / VSC
   function scCap(G, a) {
     const S = G.sc; if (!S || G.clock < S.t0) return Infinity;
@@ -3489,9 +3647,9 @@
     const V = G.V; if (!V || !V.P) return; const cv = document.getElementById("drv3"); if (!cv) return;
     replayFrame(G, 0, cv.clientWidth, cv.clientHeight); // render now so the buffer holds the picture
     let url = ""; try { url = cv.toDataURL("image/png"); } catch (e) { flash(G, "Couldn't take the photo", "", 2); return; }
-    const name = `Apexion ${G.tr.id} ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.png`;
+    const name = `Formula Corsaro ${G.tr.id} ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.png`;
     const fl = document.createElement("div"); fl.className = "ph-flash"; document.getElementById("ptw").appendChild(fl); setTimeout(() => fl.remove(), 500);
-    const br = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gp; if (br) { br.postMessage({ type: "photo", name, b64: url.split(",")[1] }); GP.toast("Photo saved to Pictures › Apexion"); }
+    const br = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gp; if (br) { br.postMessage({ type: "photo", name, b64: url.split(",")[1] }); GP.toast("Photo saved to Pictures › Formula Corsaro"); }
     else { const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); GP.toast("Photo saved"); }
   }
   GP.on("trk:replay", () => G && replayOpen(G));
@@ -3523,5 +3681,5 @@
   GP.Track_sayTest = name => { if (NV && NB()) { const v = NV.find(x => x.name === name) || NV[0]; NB().postMessage({ type: "say", text: spoken("Radio check. Gap to Verstappen is 1.4s, push now. Box, box, box.", "eng"), voice: v.id, rate: 1.04, pitch: 1, vol: 1, radio: 1, tag: "test" }); return; } try { speechSynthesis.cancel(); const v = voices().find(x => x.name === name) || voices()[0]; const u = new SpeechSynthesisUtterance(spoken("Radio check. Gap to the car ahead is 1.4s, push now. Box, box, box.", "eng")); if (v) { u.voice = v; u.lang = v.lang; } speechSynthesis.speak(u); } catch (e) {} };
   // a screenshot of the race as it is now (for bug reports); "" when there is no race on screen
   const grab = () => new Promise(res => { if (!G || !G.V) return res(""); G.grabCb = res; setTimeout(() => { if (G && G.grabCb === res) { G.grabCb = null; res(""); } }, 900); });
-  GP.Track = { grab, get, at, drawMap, drive, bestLap, carModel, zonesOf, cfgDefaults: CFG_DEF, _test: { pitK: () => ({ PIT, PIT_L, PIT_EXIT_LAT, BOX_LAT, GAR_FRONT, HW, pitS, pitLat, BOX0, BOX_GAP }), pitSet, pitFit, atSmooth, step, newCar, nearest, latMax, fia, incident, telView, state: () => G, tick: (dt) => { if (G) { tick(G, dt); if (G) rpRecord(G); } } } };
+  GP.Track = { grab, get, at, drawMap, drive, bestLap, carModel, zonesOf, cfgDefaults: CFG_DEF, _test: { rc: { aiCrashOut, redFlag, addYellow, yellowAt }, pitK: () => ({ PIT, PIT_L, PIT_EXIT_LAT, BOX_LAT, GAR_FRONT, HW, pitS, pitLat, BOX0, BOX_GAP }), pitSet, pitFit, atSmooth, step, newCar, nearest, latMax, fia, incident, telView, state: () => G, tick: (dt) => { if (G) { tick(G, dt); if (G) rpRecord(G); } } } };
 })();

@@ -1,4 +1,4 @@
-// Apexion: shared shell, saving, helpers, home screen, break timer.
+// Formula Corsaro: shared shell, saving, helpers, home screen, break timer.
 const GP = (() => {
   const APP = () => document.getElementById("app");
   const bridge = () => (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gp) || null;
@@ -69,7 +69,7 @@ const GP = (() => {
   let lastHover = null; document.addEventListener("mouseover", e => { const b = e.target.closest && e.target.closest(".btn,.nav button,.mi,.opt,.pk"); if (b && b !== lastHover && !document.getElementById("ptw")) { lastHover = b; uiSnd(1800, .035, .012); } });
   document.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest(".btn,.nav button,.mi,.opt,.pk") && !document.getElementById("ptw")) uiSnd(900, .07, .03); }, true);
 
-  // ---------- saving: files in ~/Library/Application Support/Apexion (Mac app) or browser storage (preview) ----------
+  // ---------- saving: files in ~/Library/Application Support/Formula Corsaro (Mac app) or browser storage (preview) ----------
   const Store = {
     list() {
       if (bridge()) return (window.GP_SAVES || []).slice().sort((a, b) => b.updated - a.updated);
@@ -128,7 +128,7 @@ const GP = (() => {
   let NAVMORE = false, LASTSHELL = null;
   function shell({ title, sub, nav, on, right, body }) {
     LASTSHELL = { title, sub, nav, on, right, body };
-    APP().innerHTML = `<div class="top"><button class="brand disp" data-a="gp:home" title="Back to the main menu">APEX<b>ION</b></button>
+    APP().innerHTML = `<div class="top"><button class="brand disp" data-a="gp:home" title="Back to the main menu">CORS<b>ARO</b></button>
       <div class="grow row" style="gap:12px"><div><div style="font-weight:800">${title}</div><div class="dim" style="font-size:12px">${sub || ""}</div></div></div>
       ${right || ""}<span class="tag" title="Saves by itself after every race, match and change">${ic("save")} Saved</span></div>
       <div class="main"><div class="nav">${(() => {
@@ -214,8 +214,8 @@ const GP = (() => {
     const fxk = (a, k) => a === "gp:new" ? k : a === "fr:open" ? "fr" : a === "pf:open" ? "pf" : "";
     const mi = (a, k, ico, title, sub, mc, extra, key) => `<button class="mi ${extra || ""} ${fxk(a, k) ? "fx-" + fxk(a, k) : ""}" style="--mc:${mc}" data-a="${a}" ${k ? `data-k="${k}"` : ""}>${FX(fxk(a, k))}<div class="ico">${ic(ico)}</div><div><b>${title}</b><span>${sub}</span></div>${key ? `<kbd>${key}</kbd>` : ""}</button>`;
     APP().innerHTML = `<div class="home2"><canvas class="show" id="showC"></canvas><div class="speed"></div><div class="shade"></div>
-      <div class="wrap2"><div class="logo2"><span class="lamps"><i></i><i></i><i></i><i></i><i></i></span><span class="g">Apex</span><span class="p">ion</span></div>
-        <div class="tagl">Formula 1 &nbsp;·&nbsp; Football &nbsp;·&nbsp; Management &amp; racing</div>
+      <div class="wrap2"><div class="logo2"><span class="lamps"><i></i><i></i><i></i><i></i><i></i></span><span class="sm">Formula</span><span class="g">Cors</span><span class="p">aro</span></div>
+        <div class="tagl">Racing &nbsp;·&nbsp; Management &nbsp;·&nbsp; Your career</div>
         <div class="menu">
           ${last ? `<button class="mi big fx-${last.kind}" style="--mc:${last.kind === "f1" ? "#e10600" : "#10b981"}" data-a="gp:load" data-id="${last.id}" data-k="${last.kind}">${FX(last.kind)}<div class="ico">${ic(last.kind === "f1" ? "car" : "ball")}</div><div><b>Continue</b><span>${U.esc(last.name || "Save")} · ${U.esc(last.sub || "")}</span></div><kbd>ENTER</kbd></button>` : ""}
           ${mi("gp:new", "f1", "car", "Formula 1", "Driver career · Team principal · Fantasy grid, any team 1950–2026", "#e10600", last ? "" : "big", "1")}
@@ -241,11 +241,13 @@ const GP = (() => {
       <div class="hs-row"><span class="lbl">Menu sounds</span><div class="seg"><button class="${settings.uiSound !== false ? "on" : ""}" data-a="gp:snd">On</button><button class="${settings.uiSound === false ? "on" : ""}" data-a="gp:snd">Off</button></div></div>
       ${bridge() ? `<div class="hs-row"><span class="lbl">Your saves</span><button class="btn sm" data-a="gp:folder">Open saves folder</button></div>` : `<div class="hs-row"><span class="lbl">Your saves</span><div class="row" style="gap:6px"><button class="btn sm" data-a="gp:backup">Download save</button><button class="btn sm" data-a="gp:restore">Load save</button></div></div>${GP.cloud ? `<div class="dim" style="font-size:12px;margin-top:-4px">${U.esc(GP.cloud.status)}</div>` : ""}`}
       ${GP.Online ? `${GP.Online.on ? `<div class="hs-row"><span class="lbl">Players</span><button class="btn sm" data-a="onl:open">🟢 Who's online${GP.Online.n != null ? ` (${GP.Online.n})` : ""}</button></div>` : ""}<div class="dim" style="font-size:11.5px;margin-top:-2px">While you play on the website, the game's owner can see that you're online (your Google name or "Guest", and which screen). Nobody else can.</div>` : ""}
+      <div class="hs-row"><span class="lbl">Updates</span><div class="row" style="gap:6px"><button class="btn sm" data-a="wn:all">✨ What's new${GP.VERSION ? " · v" + GP.VERSION : ""}</button><button class="btn sm" data-a="in:open">👋 Welcome tour</button></div></div>
       <div class="hs-row"><span class="lbl">Bugs</span><div class="row" style="gap:6px"><button class="btn sm" data-a="bug:open">🐞 Report a bug</button><button class="btn sm ghost" data-a="bug:inbox">Bug inbox</button></div></div>
       <div class="credit" style="margin-top:16px">Modern F1 car: "F1 2026 Release Car" 3D model by Nimaxo (@Nimaxo3d), repainted. Football players: Xbot by Mixamo (via three.js). F1 data: F1DB (1950–2026). Track heights: F1 timing telemetry (FastF1 / TracingInsights). Football: Transfermarkt-based open datasets. Fonts: Titillium Web, Barlow Condensed (OFL). Icons: Lucide. Not affiliated with F1, FIFA or EA.</div>
       <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn pri" data-a="gp:close">Done</button></div></div>`);
   }
   on("gp:hset", homeSettings);
+  on("wn:all", () => GP.whatsNew && GP.whatsNew(true));
   on("gp:snd", () => { settings.uiSound = settings.uiSound === false; saveSettings(); renderHome(); });
   document.addEventListener("keydown", e => { if (!document.querySelector(".home2") || document.getElementById("modal")) return; const k = { Enter: '.mi.big[data-a="gp:load"]', Digit1: '[data-a="gp:new"][data-k="f1"]', Digit2: '[data-a="fr:open"]', Digit3: '[data-a="gp:new"][data-k="fb"]', Digit4: '[data-a="pf:open"]' }[e.code]; const el = k && document.querySelector(k); if (el) { e.preventDefault(); el.click(); } });
   on("gp:new", el => games[el.dataset.k].wizard());
@@ -259,14 +261,14 @@ const GP = (() => {
   on("gp:gfx", el => { settings.gfx = el.dataset.k; saveSettings(); renderHome(); toast(`Graphics: ${el.textContent}`); });
   on("gp:folder", () => bridge() && bridge().postMessage({ type: "folder" }));
   // ---- save file: everything this browser keeps (careers, settings, profile) in one file you can take anywhere ----
-  function backupData() { flush(); const out = { app: "apexion", v: 1, at: Date.now(), data: {} }; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("gp-")) out.data[k] = localStorage.getItem(k); } } catch (e) { } return out; }
-  function restoreData(o) { if (!o || (o.app !== "grid-pitch" && o.app !== "apexion") || !o.data) throw new Error("not an Apexion save"); Object.entries(o.data).forEach(([k, v]) => { if (k.startsWith("gp-")) localStorage.setItem(k, v); }); }
+  function backupData() { flush(); const out = { app: "corsaro", v: 1, at: Date.now(), data: {} }; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("gp-")) out.data[k] = localStorage.getItem(k); } } catch (e) { } return out; }
+  function restoreData(o) { if (!o || (o.app !== "grid-pitch" && o.app !== "apexion" && o.app !== "corsaro") || !o.data) throw new Error("not an Formula Corsaro save"); Object.entries(o.data).forEach(([k, v]) => { if (k.startsWith("gp-")) localStorage.setItem(k, v); }); }
   on("gp:backup", async () => {
-    const o = backupData(), json = JSON.stringify(o), name = `apexion-save-${new Date().toISOString().slice(0, 10)}.json`;
+    const o = backupData(), json = JSON.stringify(o), name = `corsaro-save-${new Date().toISOString().slice(0, 10)}.json`;
     if (GP.cloud && GP.cloud.download && await GP.cloud.download(name, json)) return;
     try { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); toast("Save downloaded"); } catch (e) { toast("Couldn't download the save"); }
   });
-  on("gp:restore", () => { const i = document.createElement("input"); i.type = "file"; i.accept = ".json,application/json"; i.onchange = () => { const f = i.files[0]; if (!f) return; f.text().then(t => { try { restoreData(JSON.parse(t)); try { settings = Object.assign({ breakMin: 20 }, JSON.parse(localStorage.getItem("gp-settings") || "{}")); } catch (e) { } toast("Save loaded"); renderHome(); } catch (e) { toast("That file isn't an Apexion save"); } }); }; i.click(); });
+  on("gp:restore", () => { const i = document.createElement("input"); i.type = "file"; i.accept = ".json,application/json"; i.onchange = () => { const f = i.files[0]; if (!f) return; f.text().then(t => { try { restoreData(JSON.parse(t)); try { settings = Object.assign({ breakMin: 20 }, JSON.parse(localStorage.getItem("gp-settings") || "{}")); } catch (e) { } toast("Save loaded"); renderHome(); } catch (e) { toast("That file isn't an Formula Corsaro save"); } }); }; i.click(); });
   on("gp:close", () => close());
 
   function boot() { renderHome(); }

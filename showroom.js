@@ -1,4 +1,4 @@
-// Apexion: the main menu's 3D showroom: a car on a glossy studio floor under softbox lights, slowly turning
+// Formula Corsaro: the main menu's 3D showroom: a car on a glossy studio floor under softbox lights, slowly turning
 (function () {
   let S = null;
   function studioEnv(renderer) {
@@ -26,7 +26,7 @@
     // a soft fill from the front so the glossy paint shows its colour, not just reflections of the dark room
     const fill = new THREE.SpotLight(0xfff1e6, 70, 30, .7, 1, 1.5); fill.position.set(7, 3.5, 7); fill.target.position.set(0, .5, 0); scene.add(fill, fill.target);
     const col = save && save.kind === "fb" ? "#10b981" : "#e10600";
-    const car = R.f1Car(col, { name: "APEXION", num: new Date().getFullYear() % 100, accent: "#16181d", tri: "#f2f4f8", pat: 7 }); car.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(car);
+    const car = R.f1Car(col, { name: "CORSARO", num: new Date().getFullYear() % 100, accent: "#16181d", tri: "#f2f4f8", pat: 7 }); car.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(car);
     // dust in the light
     const N = 260, pos = new Float32Array(N * 3); for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - .5) * 16; pos[i * 3 + 1] = Math.random() * 6; pos[i * 3 + 2] = (Math.random() - .5) * 12; }
     const dg = new THREE.BufferGeometry(); dg.setAttribute("position", new THREE.BufferAttribute(pos, 3));

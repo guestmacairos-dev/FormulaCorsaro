@@ -1,4 +1,4 @@
-// Apexion: "Sign in with Google" saves for the website version (GitHub Pages or any normal web host).
+// Formula Corsaro: "Sign in with Google" saves for the website version (GitHub Pages or any normal web host).
 // Uses Firebase (Google's free login + database). It only switches on when firebase-config.js holds your project's
 // config, and never inside the Mac app or on claude.ai (those have their own saving). Each player's careers,
 // settings and profile are stored under their own Google account, so a private window, another computer or a

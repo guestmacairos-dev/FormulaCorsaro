@@ -1,4 +1,4 @@
-// Apexion: who's playing right now. Every player on the website quietly checks in about once a minute
+// Formula Corsaro: who's playing right now. Every player on the website quietly checks in about once a minute
 // (their Google name, or "Guest", and which screen they're on). Only the game's owner (GP_OWNER in
 // firebase-config.js) can read the list; the database rules enforce that, not just the page.
 (() => {
@@ -33,7 +33,7 @@
     if (myId && myId !== id) { try { await fb.db.collection("online").doc(myId).delete(); } catch (e) { } } // signed in or out: drop the old entry
     myId = id;
     try {
-      await fb.db.collection("online").doc(id).set({ name: (u ? u.displayName || "Player" : "Guest " + gid.slice(2, 6)).slice(0, 60), signed: !!u, doing: doing(), at: firebase.firestore.FieldValue.serverTimestamp(), since, v: "33" });
+      await fb.db.collection("online").doc(id).set({ name: (u ? u.displayName || "Player" : "Guest " + gid.slice(2, 6)).slice(0, 60), signed: !!u, doing: doing(), at: firebase.firestore.FieldValue.serverTimestamp(), since, v: "36" });
     } catch (e) { console.warn("[online]", e.code || e); }
   }
 

@@ -1,4 +1,4 @@
-// Apexion: your driver profile. Name, flag, number and title; a helmet and livery you design; stats, best
+// Formula Corsaro: your driver profile. Name, flag, number and title; a helmet and livery you design; stats, best
 // laps and trophies; a rival who keeps score against you; and the podium celebration you pick.
 GP.Profile = (() => {
   const { U, ic } = GP, esc = U.esc;

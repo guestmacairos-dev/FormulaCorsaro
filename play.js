@@ -1,4 +1,4 @@
-// Apexion · playable football match (3D, low-poly)
+// Formula Corsaro · playable football match (3D, low-poly)
 // Pitch coords: x 0..105 along the length, y 0..68 across. 3D: X = x - 52.5, Z = y - 34, Y up.
 (() => {
   const U = GP.U, PL = 105, PW = 68, GW = 7.32, GH = 2.44, MID = PL / 2;
@@ -543,7 +543,7 @@
       [[0, 0], [PL, 0], [0, PW], [PL, PW]].forEach(([x, y]) => { c.beginPath(); c.arc(X(x), Y(y), K, 0, 7); c.stroke(); });
     });
     const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PL + 2 * B, PW + 2 * B), new THREE.MeshLambertMaterial({ map: pitchTex })); pitch.rotation.x = -Math.PI / 2; scene.add(pitch);
-    const adTex = canvasTex(1024, 64, (c, w, h) => { const cols = ["#e10600", "#16a34a", "#2563eb", "#f59e0b"]; for (let i = 0; i < 8; i++) { c.fillStyle = cols[i % 4]; c.fillRect(i * w / 8, 0, w / 8, h); c.fillStyle = "#fff"; c.font = "900 italic 30px -apple-system,Helvetica,Arial"; c.textAlign = "center"; c.fillText(i % 2 ? "APEXION" : "PLAY ON", i * w / 8 + w / 16, 43); } });
+    const adTex = canvasTex(1024, 64, (c, w, h) => { const cols = ["#e10600", "#16a34a", "#2563eb", "#f59e0b"]; for (let i = 0; i < 8; i++) { c.fillStyle = cols[i % 4]; c.fillRect(i * w / 8, 0, w / 8, h); c.fillStyle = "#fff"; c.font = "900 italic 30px -apple-system,Helvetica,Arial"; c.textAlign = "center"; c.fillText(i % 2 ? "CORSARO" : "PLAY ON", i * w / 8 + w / 16, 43); } });
     adTex.wrapS = THREE.RepeatWrapping;
     const crowdTex = canvasTex(512, 256, (c, w, h) => { c.fillStyle = night ? "#1e293b" : "#334155"; c.fillRect(0, 0, w, h); const cols = [S.T[0].kit[0], S.T[0].kit[1], "#f8fafc", "#facc15", "#64748b", S.T[1].kit[0]]; for (let y = 0; y < h; y += 8) for (let x = 0; x < w; x += 6) { c.fillStyle = cols[(Math.random() * cols.length * (Math.random() < .55 ? .34 : 1)) | 0]; c.fillRect(x + (y / 8 % 2) * 3, y, 4, 6); } });
     crowdTex.wrapS = crowdTex.wrapT = THREE.RepeatWrapping;
@@ -668,7 +668,7 @@
     const apron = new THREE.Mesh(new THREE.PlaneGeometry(PL + 40, PW + 40), std({ color: 0x3f7a33, roughness: 1 })); apron.rotation.x = -Math.PI / 2; apron.position.y = -.02; apron.receiveShadow = true; scene.add(apron);
     // LED advertising boards (they glow under the lights)
     const adC = document.createElement("canvas"); adC.width = 2048; adC.height = 64;
-    { const c = adC.getContext("2d"); const cols = ["#e10600", "#0ea5e9", "#16a34a", "#f59e0b", "#7c3aed", "#0f172a"]; for (let i = 0; i < 12; i++) { c.fillStyle = cols[i % 6]; c.fillRect(i * 2048 / 12, 0, 2048 / 12, 64); c.fillStyle = "#fff"; c.font = "900 italic 30px -apple-system,Helvetica,Arial"; c.textAlign = "center"; c.fillText(["APEXION", "PLAY ON", "NIGHT FOOTBALL", "MATCHDAY", "GOAL!", "SUPPORT LOCAL"][i % 6], i * 2048 / 12 + 2048 / 24, 43); } }
+    { const c = adC.getContext("2d"); const cols = ["#e10600", "#0ea5e9", "#16a34a", "#f59e0b", "#7c3aed", "#0f172a"]; for (let i = 0; i < 12; i++) { c.fillStyle = cols[i % 6]; c.fillRect(i * 2048 / 12, 0, 2048 / 12, 64); c.fillStyle = "#fff"; c.font = "900 italic 30px -apple-system,Helvetica,Arial"; c.textAlign = "center"; c.fillText(["CORSARO", "PLAY ON", "NIGHT FOOTBALL", "MATCHDAY", "GOAL!", "SUPPORT LOCAL"][i % 6], i * 2048 / 12 + 2048 / 24, 43); } }
     const adT = new THREE.CanvasTexture(adC); adT.colorSpace = THREE.SRGBColorSpace; adT.wrapS = THREE.RepeatWrapping;
     const adM = std({ map: adT, emissiveMap: adT, emissive: 0xffffff, emissiveIntensity: night ? 1.3 : .5, roughness: .4 });
     const board = (len, x, z, rot) => { const t = adT.clone(); t.needsUpdate = true; t.repeat.set(len / 70, 1); const m = new THREE.Mesh(new THREE.BoxGeometry(len, .95, .15), [std({ color: 0x111 }), std({ color: 0x111 }), std({ color: 0x111 }), std({ color: 0x111 }), Object.assign(adM.clone(), { map: t, emissiveMap: t }), std({ color: 0x111 })]); m.position.set(x, .475, z); m.rotation.y = rot; m.castShadow = true; scene.add(m); return t; };

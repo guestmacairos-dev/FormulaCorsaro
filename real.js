@@ -418,8 +418,35 @@
   // the livery is painted by a shader using the car's own coordinates: base colour, a second colour in one of
   // several patterns, a darker underside, and the race number on the engine cover
   const LIV_FRAG = `
-    vec3 col = uBase; float pat = mod(uPat, 8.);
-    if (pat < .5) { if ((vL.y > .3 && vL.y < .38 && abs(vL.z) > .3) || vL.x > 3.0 || (abs(vL.z) < .06 && vL.y > .88)) col = uAcc; }
+    vec3 col = uBase; float pat = uPat > 99.5 ? uPat - 100. : mod(uPat, 8.); float X = vL.x, Y = vL.y, Z = abs(vL.z);
+    if (pat > 7.5) { // the real teams' colour blocking (no logos or sponsors): nose ~ x>1.6, sidepods |z|>.35 & -1.3<x<1, engine cover x<0 & |z|<.35, rear wing x<-2
+      if (pat < 8.5) { // papaya with anthracite underneath, sweeping up to a dark rear end
+        float yl = .40 - (X - .6) * .09; if (Y < yl || (X < -1.95 && Y > .7)) col = uAcc; if (X > 2.85) col = uAcc; }
+      else if (pat < 9.5) { // red, a white flash on the engine cover and the nose, black wings
+        if (X < -1.95 && Y > .7) col = uAcc; if (X > 2.4 && Y < .33 && Z > .25) col = uAcc;
+        if (Z > .16 && Z < .34 && X > -1.6 && X < -.1 && abs(Y - (.78 - (X + .1) * .05)) < .04) col = uTri; if (X > 1.7 && X < 2.6 && Z < .05 && Y > .3) col = uTri; }
+      else if (pat < 10.5) { // dark blue, a red and yellow streak down the side, red nose and wings
+        float ax = X + .2; if (Z > .3 && ax < .9 && ax > -1.9 && abs(Y - (.5 + ax * .06)) < .07) col = uAcc; if (Z > .3 && ax < .7 && ax > -1.6 && abs(Y - (.5 + ax * .06) - .1) < .03) col = uTri;
+        if (X > 2.5) col = uAcc; if (X < -2.0 && Y > 1.0) col = uAcc; }
+      else if (pat < 11.5) { // black body, silver over the top, a teal pinstripe where they meet
+        float yt = .55 - X * .05; if (Y > yt || X > 1.9) col = uAcc; if (abs(Y - yt) < .018 && X < 1.9 && Y > .2) col = uTri; if (X > 1.9 && X < 2.0 && Y > .25) col = uTri; }
+      else if (pat < 12.5) { // racing green, darker underneath, lime pinstripes on the sidepods, nose and wing
+        if (Y < .3 - X * .02) col = uAcc; if (Z > .3 && X > -1.4 && X < .95 && abs(Y - (.42 - X * .045)) < .015) col = uTri; if (X > 2.0 && Z < .04 && Y > .3) col = uTri; if (X < -1.95 && Y > 1.04) col = uTri; }
+      else if (pat < 13.5) { // blue at the front fading into pink at the back
+        float k = X + Y * .3; col = mix(uBase, uAcc, smoothstep(-.4, -1.2, k)); if (X < -1.95 && Y > .7) col = uAcc; if (X > 2.75) col = uAcc; }
+      else if (pat < 14.5) { // dark navy with lighter blue swooshes along the sidepods and engine cover, white edges
+        float sw = Y - .3 - (X + 1.3) * .13; if (Z > .3 && X > -1.6 && X < 1.0 && sw > 0. && sw < .12) col = uAcc; if (Z > .3 && X > -1.6 && X < 1.0 && abs(sw - .135) < .012) col = uTri;
+        if (X > 2.6) col = uAcc; if (X < -1.95 && Y > .7) col = uAcc; }
+      else if (pat < 15.5) { // white front, blue sweeping over the back half, a red pinstripe
+        float k = X - Y * .6 + .1; if (k < -.2) col = uAcc; if (abs(k + .2) < .025 && Y > .2) col = uTri; if (X < -1.95 && Y > .7) col = uAcc; if (X > 2.8) col = uAcc; }
+      else if (pat < 16.5) { // white over black, split by a red line
+        float yl = .46 - X * .07; if (Y < yl || (X < -1.95 && Y > .7)) col = uAcc; if (abs(Y - yl) < .022 && Y > .18) col = uTri; if (X > 2.8) col = uTri; }
+      else if (pat < 17.5) { // titanium silver, black from the cockpit back, red on the airbox and wing
+        if (X < .15 - Y * .25 && (Z > .25 || Y < .6)) col = uAcc; if (X < .4 && X > -.6 && Z < .2 && Y > .85) col = uTri; if (X < -1.95 && Y > 1.0) col = uTri; if (Z > .3 && abs(X - .15 + Y * .25) < .02 && Y > .2) col = uTri; }
+      else { // black and white, split along the car
+        if (Y > .58 - X * .08 && X > -1.9) col = uAcc; if (X > 2.6) col = uAcc; if (abs(Y - (.58 - X * .08)) < .015 && X > -1.9 && Y > .2) col = uTri; }
+    }
+    else if (pat < .5) { if ((vL.y > .3 && vL.y < .38 && abs(vL.z) > .3) || vL.x > 3.0 || (abs(vL.z) < .06 && vL.y > .88)) col = uAcc; }
     else if (pat < 1.5) { if (abs(vL.z) > .3 && vL.y < .27 + vL.x * .03 && vL.x < 1.0) col = uAcc; if (vL.x > 3.05) col = uAcc; if (vL.y > .95) col = uAcc; }
     else if (pat < 2.5) { if (abs(vL.z) > .55 && vL.y < .45 && vL.x < .9) col = uAcc; if (vL.y > .9 && vL.x < -.2) col = uAcc; }
     else if (pat < 3.5) { float s = step(.72, fract((vL.x - vL.y * .8) * .9)); if (vL.x < .6 && vL.x > -1.6 && s > .5 && vL.y > .2) col = mix(col, uAcc, .85); }

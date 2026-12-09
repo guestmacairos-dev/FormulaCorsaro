@@ -492,14 +492,25 @@
     // track limits: all four wheels past the white line
     if (G.phase === "run" && !PR.road && near.d > HW + 1.05 && c.v > 15 && !c.tlOut) { c.tlOut = true; trackLimit(G); } else if (near.d < HW - .3) c.tlOut = false;
     const EV = elevAt(tr, near.s); c.ev = EV;
-    const v = Math.max(0, c.v), mu = latMax(m, v) * loadF(EV, v, m) * (onGrass ? (G.harsh ? .32 : .45) : 1) * tyreGrip(G.tyre) * (G.slm ? .72 : 1) * E.all * (onKerb ? (G.su && G.su.rh < 3 ? .88 : .94) : 1);
+    let mu = latMax(m, Math.max(0, c.v)) * loadF(EV, Math.max(0, c.v), m) * (onGrass ? (G.harsh ? .32 : .45) : 1) * tyreGrip(G.tyre) * (G.slm ? .72 : 1) * E.all * (onKerb ? (G.su && G.su.rh < 3 ? .88 : .94) : 1);
+    const v = Math.max(0, c.v);
+    // the air behind another car: a tow on the straights (less drag), dirty air in the corners (less downforce, so less grip)
+    let tow = 0, dirty = 0;
+    if (G.mode === "race" && !c.pit && G.phase === "run") { const myS = c.dist; for (const o of G.all) { if (o === c || o.pit || o.dnf || o.hide) continue; const g = o.dist - myS; if (g <= 2 || g > 60) continue;
+      const ol = o === G.car ? o.lane : (o.lane || 0) + (o.rlk || 0) * rlAt(tr, o.dist); if (Math.abs(ol - c.lane) > 2.6) continue; tow = Math.max(tow, (1 - g / 60) ** 1.2); if (g < 30) dirty = Math.max(dirty, 1 - g / 30); } }
+    c.tow = tow; c.dirty = dirty;
+    mu *= 1 - .09 * dirty * U.clamp((v - 25) / 45, 0, 1);
+    // a heavily loaded tyre gives a little less grip per kilo (load sensitivity): the limit is a touch lower than the sum of its parts
+    mu *= 1 - .012 * Math.min(1.3, Math.abs(c.ay || 0) / Math.max(mu, 1)) ** 2;
+    // marbles: later in a race, rubber collects off the racing line
+    if (G.mode === "race" && G.raceT > 90 && !PR.road && Math.abs(c.lane - rlAt(tr, near.s)) > 3.4) mu *= 1 - .05 * Math.min(1, G.raceT / 1500);
     // steering angle at the front wheels
     const delta = c.steer * steerMax(v, mu); c.delta = delta;
     // what the driver asks for, along the car
     const vmax = m.vmax * (G.slm ? SLM_V : 1) * (G.boost ? 1.025 : 1) * E.vmax, accF = 1 - G.fuel * .05;
     let drive = thr * (m.acc * Math.max(0, 1 - (v / vmax) ** 2) + .0016 * v * v * (v < vmax ? 1 : 0)) * accF + (G.boost ? 2.2 * thr : 0);
     if (G.limiter && v >= PIT.lim - .4) drive = Math.min(drive, v > PIT.lim + .3 ? 0 : 1 + .0016 * v * v); // pit limiter: holds 80 km/h
-    const brakeAsk = brk * (m.brake + (m.bk == null ? .004 : m.bk) * v * v) * (G.brT > 1050 ? .9 : 1), drag = 1 + .0016 * v * v;
+    const brakeAsk = brk * (m.brake + (m.bk == null ? .004 : m.bk) * v * v) * (G.brT > 1050 ? .9 : 1), drag = 1 + .0016 * v * v * (1 - .28 * tow);
     // load on each axle: static split, plus weight transfer from last step's acceleration (relative to the total load,
     // so it matters less at speed when downforce is pushing the car down)
     const wf = U.clamp(CAR.b / CAR.L - CAR.h / CAR.L * c.ax / (9.81 * Math.max(1, mu / 21)) * .3, .36, .58), wr = 1 - wf;
@@ -542,6 +553,7 @@
     // gravity along the slope (uphill slows you, downhill pulls you along); not felt as weight transfer like braking is
     const grav = EV ? 9.81 * EV.g / Math.sqrt(1 + EV.g * EV.g) * Math.cos(c.h - at(tr, near.s / tr.len).ang) : 0;
     c.v = Math.max(0, v + (ax - grav + c.r * c.vy) * dt); c.vy += (ay - c.r * v) * dt; c.r += rdot * dt;
+    if (G.street && v > 30) { c.vy += (Math.random() - .5) * .4 * dt * Math.min(1, v / 60); c.r += (Math.random() - .5) * .05 * dt; } // street bumps
     // at walking pace the tyres just roll where they point
     if (v < 8) { const k = Math.max(0, (v - 2) / 6); c.vy *= k; c.r = rKin + (c.r - rKin) * k; }
     c.ax += ((ax) - c.ax) * Math.min(1, dt * 8); c.ay += ((c.v * c.r) - c.ay) * Math.min(1, dt * 8);
@@ -598,14 +610,45 @@
   // It runs alongside the start straight, behind the pit wall: in 380 m before the line, out 300 m after it.
   // The game drives it for you (like the pit assist in the F1 games): 80 km/h limiter, stop in your team's box, out again.
   const PIT = { inLen: 380, outLen: 300, ramp: 130, lat: -(HW + 16.5), lim: 22.2 };
-  const PIT_L = PIT.inLen + PIT.outLen;
+  let PIT_L = PIT.inLen + PIT.outLen;
   const pitS = (tr, sp) => ((tr.len - PIT.inLen + sp) % tr.len + tr.len) % tr.len;
   const ease = k => k * k * (3 - 2 * k);
   // the path from where you were on the track into the fast lane: a smooth curve that starts along your own direction
   const pitLat = (sp, from, to, slope0) => { if (sp < PIT.ramp) { const t = sp / PIT.ramp, t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * from + (t3 - 2 * t2 + t) * PIT.ramp * (slope0 || 0) + (3 * t2 - 2 * t3) * PIT.lat; }
     return sp > PIT_L - PIT.ramp ? to + (PIT.lat - to) * ease((PIT_L - sp) / PIT.ramp) : PIT.lat; };
-  const PIT_LINE = PIT.ramp * .85, PIT_OUT = PIT_L - PIT.ramp * .85, PIT_EXIT_LAT = -(HW - 2.6);
-  const boxSp = i => Math.min(PIT_L - PIT.ramp - 20, 250 + (i || 0) * 14);
+  let PIT_LINE = PIT.ramp * .85, PIT_OUT = PIT_L - PIT.ramp * .85, BOX0 = 250, BOX_GAP = 14;
+  const PIT_EXIT_LAT = -(HW - 2.6);
+  const boxSp = i => Math.min(PIT_L - PIT.ramp - 20, BOX0 + (i || 0) * BOX_GAP);
+  // Every circuit gets its own pit road: as long as its pit straight allows, so the pit lane and the garages never
+  // fold round the inside of a corner or sit on another part of the track (Monaco, Miami, Shanghai, Hockenheim…)
+  function pitFit(tr) {
+    if (tr._pitFit) return tr._pitFit;
+    const step = 4, angAt = s => at(tr, (((s % tr.len) + tr.len) % tr.len) / tr.len).ang;
+    const kap = s => { let d = angAt(s + 8) - angAt(s - 8); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d / 16; };
+    const sub = []; for (let i = 0; i < tr.n; i += 2) sub.push(i);
+    const clearAt = (s, lat) => { const q = at(tr, (((s % tr.len) + tr.len) % tr.len) / tr.len), x = q.x - Math.sin(q.ang) * lat, y = q.y + Math.cos(q.ang) * lat;
+      for (const i of sub) { let ds = Math.abs(tr.cum[i] - ((s % tr.len) + tr.len) % tr.len); ds = Math.min(ds, tr.len - ds); if (ds < Math.abs(lat) * 2.2 + 30) continue; const P = tr.pts[i]; if (Math.hypot(P[0] - x, P[1] - y) < HW + 4) return false; } return true; };
+    const cand = []; [380, 340, 300, 260, 230, 200, 170, 420, 460, 500].forEach(a => [300, 260, 220, 190, 160, 340, 380].forEach(b => cand.push([a, b])));
+    let best = null;
+    for (const [a, b] of cand) {
+      const L = a + b, ramp = Math.min(130, Math.max(95, (L - 200) / 2.6)); let bad = 0;
+      for (let sp = 0; sp <= L; sp += step) {
+        const s = tr.len - a + sp, k = kap(s), par = sp > ramp && sp < L - ramp;
+        const t = sp < ramp ? sp / ramp : sp > L - ramp ? (L - sp) / ramp : 1, lane = Math.abs(PIT.lat) * (t * t * (3 - 2 * t)) + 3.5, far = par ? lane + 24 : lane;
+        if (1 - far * Math.max(0, k) < .25) bad += 2; // a corner turning towards the pits: the offset folds
+        if (sp % 12 === 0 && (!clearAt(s, -lane) || (par && !clearAt(s, -far)))) bad += 3;
+      }
+      const sc = bad * 1000 + Math.abs(a - 380) * .6 + Math.abs(b - 300) * .6 + (L < 480 ? (480 - L) * 2 : 0);
+      if (!best || sc < best.sc) best = { inLen: a, outLen: b, ramp, sc, bad };
+    }
+    return (tr._pitFit = best);
+  }
+  function pitSet(tr) {
+    const f = pitFit(tr); PIT.inLen = f.inLen; PIT.outLen = f.outLen; PIT.ramp = f.ramp; PIT_L = f.inLen + f.outLen; PIT_LINE = PIT.ramp * .85; PIT_OUT = PIT_L - PIT.ramp * .85;
+    // eleven boxes along the straight part, spaced to fit
+    const room = PIT_L - 2 * PIT.ramp - 50; BOX_GAP = U.clamp(room / 10, 9, 14); BOX0 = PIT.ramp + 25 + Math.max(0, (room - 10 * BOX_GAP) / 2);
+    if (PIT_L === 680 && PIT.ramp === 130) { BOX0 = 250; BOX_GAP = 14; } // the usual layout stays exactly as it was
+  }
   // the fast lane runs at PIT.lat; each box sits in the working lane beside it, in front of its garage
   const BOX_LAT = -6.2, BOX_IN = 26, GAR_FRONT = -11.5;
   const boxK = (P, sp) => { const d = sp - P.box; if (P.ph === "stop") return 1; if (P.ph === "in") return d > -BOX_IN ? ease(U.clamp(1 + d / BOX_IN, 0, 1)) : 0; return d < BOX_IN ? ease(U.clamp(1 - d / BOX_IN, 0, 1)) : 0; };
@@ -681,8 +724,9 @@
     const c = G.car, tr = G.tr, sp0 = boxSp(c.boxI), p = at(tr, pitS(tr, sp0) / tr.len), lat = PIT.lat + BOX_LAT;
     c.x = p.x - Math.sin(p.ang) * lat; c.y = p.y + Math.cos(p.ang) * lat; c.h = p.ang; c.v = 0; c.vy = 0; c.r = 0; c.ax = 0; c.ay = 0; c.steer = 0; c.lane = lat; c.s = pitS(tr, sp0); c.idx = nearest(tr, c.x, c.y).i;
     G.limiter = false; G.inPL = false;
+    if (G.qs) { c.pit = { sp: sp0, v: 0, v0: 0, ph: "stop", t: 1e9, stop: 1e9, hold: 0, box: sp0, lane0: 0, slope0: 0, garage: true, gOff: -3.3 }; G.garPanel = false; garPose(G, c, c.pit, true); return; }
     if (G.pitManualOn) { c.pit = null; G.limiter = true; G.inPL = true; G.plv = { pen: false, served: true, missed: false }; }
-    else c.pit = { sp: sp0, v: 0, v0: 0, ph: "out", box: sp0, lane0: 0, slope0: 0, stop: 0, fromGarage: true };
+    else { c.pit = { sp: sp0, v: 0, v0: 0, ph: "gout", k: 0, box: sp0, lane0: 0, slope0: 0, stop: 0, fromGarage: true }; garPose(G, c, c.pit, true); } // out of the garage
   }
   // what a stop involves: tyres always; a new front or rear wing if they're damaged
   function pitPlan(G, mine) {
@@ -728,16 +772,29 @@
       if (P.k >= 1) { P.ph = "stop"; P.t = P.stop; flash(G, "PIT STOP", "go", 1.5); }
       return;
     }
+    if (P.ph === "gout" || P.ph === "gin") {
+      // out of the garage nose first, turning into the working lane; or rolled back into it by the crew
+      P.k = Math.min(1, P.k + dt / (P.ph === "gout" ? 3.4 : 3)); E.v = P.ph === "gout" ? 3 : 1.5;
+      if (P.k >= 1) { if (P.ph === "gout") { P.ph = "out"; P.sp = P.box + GOUT_END; P.v = 4; } else { P.ph = "stop"; P.t = P.stop; P.v = 0; E.v = 0; } }
+      garPose(G, E, P, mine); return;
+    }
     if (P.ph === "stop") {
       P.t -= dt; P.v = 0; E.v = 0;
+      if (mine && P.garage && G.qs && !G.garPanel) qsGarage(G);
       if (mine && !P.nutSaid && P.nut && P.stop - P.t > .9) { P.nutSaid = true; const cn = ["front left", "front right", "rear left", "rear right"][P.nut.k]; radio(G, `Problem on the ${cn}! Stay on the brakes.`, 4); flash(G, `Slow stop: ${cn} wheel nut`, "bad", 2.5); }
       if (P.t <= 0 && !P.unsafe) {
         // traffic coming down the fast lane behind the box: hold the car (up to 2.5 s)
         const tf = G.all.find(o => o !== E && o.pit && o.pit.ph !== "stop" && o.pit.sp < P.box + 1 && o.pit.sp > P.box - 22 && o.pit.v > 4);
-        if (tf && P.hold < 2.5) { if (Math.random() < (mine ? .004 : 0)) { P.unsafe = tf; } else { P.hold += dt; P.t = 0; P.holding = true; if (mine && !P.holdSaid) { P.holdSaid = true; radio(G, "Hold, hold, car coming!", 2); } return; } }
+        if (tf && P.hold < 2.5) { if (Math.random() < (mine && !P.garage ? .004 : 0)) { P.unsafe = tf; } else { P.hold += dt; P.t = 0; P.holding = true; if (mine && !P.holdSaid) { P.holdSaid = true; radio(G, "Hold, hold, car coming!", 2); } return; } }
       }
       if (P.t <= 0) {
         P.holding = false;
+        if (P.garage) { // a qualifying run: out of the garage on new softs
+          P.garage = false; P.ph = "gout"; P.k = 0; E.hide = false;
+          if (mine) { G.tyre = newTyres("S", 92); G.next = nextTyre("S"); G.garPanel = false; centerCard(""); radio(G, "Okay, go go go. New softs, push on the out lap to get heat in.", 3); }
+          else E.ty = { c: "S", w: 0 };
+          return;
+        }
         if (mine && P.unsafe) { addPen(G, 5, "Unsafe release"); radio(G, "That was an unsafe release, sorry. Expect a penalty.", 4); }
         const st = P.stop + P.hold; (G.pitLog = G.pitLog || []).push({ who: mine ? "me" : E.ab, t: st });
         if (mine) G.lastStop = { t: st, from: G.tyre.c, to: G.next, best: G.pitLog.length >= 3 && st < 3.6 && G.pitLog.every(x => x.t >= st - 1e-6), until: G.clock + 5, nut: !!P.nut };
@@ -755,11 +812,12 @@
       // in: keep your speed, brake (about 3 g) to arrive at the speed-limit line at 80 km/h; out: full throttle after the exit line
       let target = P.ph === "in" ? (P.sp < PIT_LINE ? Math.min(P.v0, Math.sqrt(PIT.lim * PIT.lim + 2 * 30 * (PIT_LINE - P.sp))) : PIT.lim) : (P.sp > PIT_OUT ? 99 : PIT.lim);
       let up = 9;
-      if (P.ph === "in") { const to = P.box - P.sp; target = Math.min(target, Math.sqrt(2 * 9 * Math.max(0, to))); if (to <= .25) { P.ph = "stop"; P.t = P.stop; P.v = 0; if (mine) flash(G, "PIT STOP", "go", 1.5); } }
+      if (P.ph === "in") { const to = P.box - P.sp; target = Math.min(target, Math.sqrt(2 * 9 * Math.max(0, to))); if (to <= .25) { P.v = 0; if (P.garage) { P.ph = "gin"; P.k = 0; } else { P.ph = "stop"; P.t = P.stop; if (mine) flash(G, "PIT STOP", "go", 1.5); } } }
       else if (P.sp > PIT_OUT) up = G.m.acc * Math.max(.15, 1 - (P.v / G.m.vmax) ** 2) + .0016 * P.v * P.v * .8;
       P.v += U.clamp(target - P.v, -34 * dt, up * dt);
       const ds = P.v * dt; P.sp += ds; E.dist += ds; E.v = P.v;
     }
+    if (P.ph === "stop" && P.garage) { garPose(G, E, P, mine); return; }
     const s = pitS(tr, P.sp), p = at(tr, s / tr.len), lane = laneOf(P, P.sp);
     const x = p.x - Math.sin(p.ang) * lane, y = p.y + Math.cos(p.ang) * lane;
     // point the car along its path (into and out of the box, on and off the ramps)
@@ -769,6 +827,22 @@
     if (P.sp >= PIT_L) { E.pit = null; if (!mine) { E.lane = E.laneT = PIT_EXIT_LAT; } else { E.idx = nearest(tr, E.x, E.y).i; E.vy = 0; E.r = 0; E.ax = 0; E.steer = 0; E.lane = PIT_EXIT_LAT; } }
   }
 
+  // the path between the garage and the box: a curve in (metres along the pit lane from the box, metres out from the fast lane)
+  const GOUT_END = 9, GAR_IN = GAR_FRONT - 5.5;
+  function garPath(k, ph) {
+    const B = BOX_LAT * ease(U.clamp(1 - GOUT_END / BOX_IN, 0, 1));
+    const C = ph === "gin" ? [[0, BOX_LAT], [-3.5, BOX_LAT], [0, GAR_FRONT + 1.5], [0, GAR_IN]] : ph === "stop" ? [[0, GAR_IN], [0, GAR_IN], [0, GAR_IN], [0, GAR_IN + .01]] : [[0, GAR_IN], [0, GAR_FRONT + 2], [3, B], [GOUT_END, B]];
+    const m = 1 - k, b = [m * m * m, 3 * m * m * k, 3 * m * k * k, k * k * k], d = [-3 * m * m, 3 * m * m - 6 * m * k, 6 * m * k - 3 * k * k, 3 * k * k];
+    const pt = [0, 1].map(j => C.reduce((a, c, i) => a + c[j] * b[i], 0)), tg = [0, 1].map(j => C.reduce((a, c, i) => a + c[j] * d[i], 0));
+    let yaw = Math.atan2(tg[1], tg[0]); if (ph === "gin") yaw += Math.PI; if (ph === "stop") yaw = Math.PI / 2; // (rolled in backwards: the nose faces the pit lane)
+    return { a: pt[0], l: pt[1], yaw };
+  }
+  function garPose(G, E, P, mine) {
+    const tr = G.tr, q = garPath(ease(P.k == null ? 1 : P.k), P.ph), go = (P.gOff || 0) * (1 - (P.ph === "gout" ? ease(P.k) : P.ph === "gin" ? 1 - ease(P.k) : 0)), s = pitS(tr, P.box + q.a + go), p = at(tr, s / tr.len), lat = PIT.lat + q.l;
+    E.x = p.x - Math.sin(p.ang) * lat; E.y = p.y + Math.cos(p.ang) * lat; E.h = p.ang + q.yaw;
+    if (mine) { E.s = s; E.idx = Math.floor(s / tr.len * tr.n) % tr.n; E.steer = 0; E.delta = P.ph === "gout" ? U.clamp(.35 * (1 - P.k * 1.3), -.4, .4) : 0; E.vy = 0; E.r = 0; E.slip = 0; }
+    else E.lane = lat;
+  }
   // ---------- AI cars (race mode) ----------
   // Each rival follows the fastest line for their own car (Straight Line Mode included), scaled by how good the
   // driver is and the difficulty. They wear their tyres, use the pit lane once the tyres are gone, use Overtake when
@@ -811,6 +885,7 @@
       if (tow < 40 && a.prof.v[idx] > G.m.vmax * .9) target *= 1 + .022 * (1 - tow / 40); }
     // don't drive into the back of anyone: whoever's ahead in your line, you can only close on them as fast as you could stop
     if (!form) { let fol = null, fg = 1e9; G.all.forEach(o => { if (o === a || o.pit) return; const g = o.dist - a.dist; if (g > 0 && g < 80 && Math.abs(LAT(o) - myLat) < 2.3 && g < fg) { fg = g; fol = o; } });
+      if (fol && fg < 25 && a.prof.v[idx] < G.m.vmax * .8) target *= 1 - .012 * (1 - fg / 25); // dirty air in the corners
       if (fol) { const fv = Math.max(0, Math.min(fol.v, fol._tg != null && fol !== G.car ? fol._tg : fol.v)); target = Math.min(target, fv + Math.sqrt(2 * G.m.brake * .5 * Math.max(0, fg - 7))); } a._tg = target; } // (the car ahead may be about to brake for a corner: plan on the speed it's slowing to)
     if (block) {
       if (target > block.v + .3 && a.passT <= 0 && !form) {
@@ -942,7 +1017,12 @@
     const pos = [], uv = [], idx = []; let n = 0;
     for (let sp = sp0; sp <= sp1; sp += 3) {
       const s = pitS(tr, sp), p = at(tr, s / tr.len), lane = pitLat(sp, 0, PIT_EXIT_LAT), nx = -Math.sin(p.ang), nz = Math.cos(p.ang), yy = y + (RIB_E ? hAt(tr, s) : 0);
-      pos.push(p.x + nx * (lane + a), yy, p.y + nz * (lane + a), p.x + nx * (lane + b), yy, p.y + nz * (lane + b)); uv.push(0, sp / 6, 1, sp / 6);
+      // on the inside of a bend the offset edge can run backwards and fold over itself (a flickering mess): it waits instead
+      let ax_ = p.x + nx * (lane + a), az_ = p.y + nz * (lane + a), bx_ = p.x + nx * (lane + b), bz_ = p.y + nz * (lane + b);
+      if (n) { const tx = Math.cos(p.ang), tz = Math.sin(p.ang), L0 = pos.length - 6;
+        if ((ax_ - pos[L0]) * tx + (az_ - pos[L0 + 2]) * tz < .05) { ax_ = pos[L0]; az_ = pos[L0 + 2]; }
+        if ((bx_ - pos[L0 + 3]) * tx + (bz_ - pos[L0 + 5]) * tz < .05) { bx_ = pos[L0 + 3]; bz_ = pos[L0 + 5]; } }
+      pos.push(ax_, yy, az_, bx_, yy, bz_); uv.push(0, sp / 6, 1, sp / 6);
       if (n) { const o = (n - 1) * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } n++;
     }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return elevG(g);
@@ -1258,7 +1338,7 @@
       const mine = E === G.car, P = E.pit || (mine ? G.mpit : null), bi = mine ? G.car.boxI : E.boxI;
       let C = V.crews[bi];
       // out of the garage when the car's coming in
-      if (P && ((P.ph === "in" && P.box - P.sp < 170) || P.ph === "stop" || P.ph === "park") && (!C || C.st === "home")) {
+      if (P && !P.garage && ((P.ph === "in" && P.box - P.sp < 170) || P.ph === "stop" || P.ph === "park") && (!C || C.st === "home")) {
         C = C || buildCrew(V, G, bi); C.st = "out"; C.E = E; C.mine = mine;
         C.oldC = mine ? G.tyre.c : E.ty.c; C.newC = mine ? G.next : nextTyre(E.ty.c);
         C.wheelsOld.forEach(w => w.userData.stripeM.color.set(TY[C.oldC].c)); C.wheelsNew.forEach(w => { w.userData.stripeM.color.set(TY[C.newC].c); if (w.userData.blanket) w.userData.blanket.visible = true; w.visible = true; });
@@ -1619,7 +1699,7 @@
     const pitG = new THREE.Group(); scene.add(pitG);
     const glassM = new THREE.MeshPhysicalMaterial({ color: 0x1e3a5f, metalness: .6, roughness: .08, clearcoat: 1 }), partM = std({ color: 0x2a2e35, roughness: .6, metalness: .3 }), floorM = std({ color: 0x59606b, roughness: .28, metalness: .1 });
     const lightM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 2.2 }), deskM = std({ color: 0x15171b, roughness: .5 }), screenM = new THREE.MeshBasicMaterial({ color: 0x2b6cb0, toneMapped: false });
-    const GW = 13.6, GD = 14, GO = PIT.lat + GAR_FRONT - GD / 2;
+    const GW0 = 13.6, GD = 14, GO = PIT.lat + GAR_FRONT - GD / 2;
     // working lane, then concrete under the garages
     { const wk = new THREE.Mesh(pitLaneGeo(tr, GAR_FRONT, -3.2, .016, PIT.ramp + 4, PIT_L - PIT.ramp), std({ map: as.map, roughness: .85, color: 0x8e939b })); wk.receiveShadow = true; scene.add(wk);
       const ap = new THREE.Mesh(pitLaneGeo(tr, GAR_FRONT - GD - 1, GAR_FRONT, .017, PIT.ramp + 4, PIT_L - PIT.ramp), std({ map: RR.concrete().map, color: 0x9ca3af, roughness: .85 })); ap.receiveShadow = true; scene.add(ap);
@@ -1629,7 +1709,10 @@
     const tyreStack = X_merge([0, 1, 2, 3].map(k => { const g2 = new THREE.CylinderGeometry(.38, .38, .36, 16); g2.translate(0, .2 + k * .38, 0); return g2; }));
     const garCrew = [];
     for (let i = -8; i <= 20; i++) {
-      const sp = 250 + i * 14; if (sp < PIT.ramp + 10 || sp > PIT_L - PIT.ramp - 6) continue;
+      const sp = BOX0 + i * BOX_GAP; if (sp < PIT.ramp + 10 || sp > PIT_L - PIT.ramp - 6) continue;
+      // as wide as the box spacing, and narrower where the pit straight bends (so neighbours never overlap)
+      const gEnd = d => { const q = at(tr, pitS(tr, sp + d) / tr.len); return [q.x - Math.sin(q.ang) * (GO - GD / 2), q.y + Math.cos(q.ang) * (GO - GD / 2)]; }, e0 = gEnd(-BOX_GAP / 2), e1 = gEnd(BOX_GAP / 2);
+      const GW = Math.min(GW0 * BOX_GAP / 14, Math.hypot(e1[0] - e0[0], e1[1] - e0[1]) - .3); if (GW < 4) continue;
       const p = at(tr, pitS(tr, sp) / tr.len), nx = -Math.sin(p.ang), nz = Math.cos(p.ang), x = p.x + nx * GO, z = p.y + nz * GO, T = boxTeam[i];
       const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = -p.ang; pitG.add(g);
       // local frame: +x along the track, +z towards the pit lane (the garage is open on that side)
@@ -2273,6 +2356,7 @@
   function drive(opts) {
     if (GP.Showroom) GP.Showroom.stop();
     const tr = get(opts.circuit, opts.lenKm), m = carModel(opts.car || {}, opts.year), zones = zonesOf(tr), cfg = cfgNow();
+    pitSet(tr);
     if (opts.wet) { m.grip *= .8; m.vmax *= .93; }
     const prof = bestLap(tr, m, zones), diff = opts.diff || "normal", mode = opts.mode || "quali";
     const laps = mode === "race" ? (opts.laps || 5) : 0;
@@ -2317,6 +2401,7 @@
       // practice and qualifying start in your garage, like the F1 games: out of the box, down the pit lane, out lap
       const bi = opts.boxI || 0, sp0 = boxSp(bi), s0 = pitS(tr, sp0);
       G.car = newCar(tr, m, s0); G.car.v = 0; G.car.boxI = bi; G.car.dist = s0 > tr.len / 2 ? s0 - tr.len : s0; G.held = false; G.fromPits = true;
+      if (opts.live && opts.grid) qsSetup(G, opts, zones);
     }
     G.all = G.ai.concat([G.car]); G.car.lane = myGrid % 2 ? -2.4 : 2.4;
     G.mBase = m; applySetup(G); planIncident(G);
@@ -2357,7 +2442,7 @@
     document.getElementById("drvhint").onchange = e => { G.hints = e.target.checked; };
     document.getElementById("drvaero").onchange = e => { G.autoAero = e.target.checked; };
     syncView();
-    const what = race ? `${G.laps} laps from P${myGrid + 1} on ${TY[G.tyre.c].n}s` : mode === "practice" ? "Free practice: as many laps as you like" : G.max === 1 ? "One flying lap: make it count" : `${G.max} flying laps, best counts`;
+    const what = race ? `${G.laps} laps from P${myGrid + 1} on ${TY[G.tyre.c].n}s` : mode === "practice" ? "Free practice: as many laps as you like" : G.qs ? `Live Q${G.qs.seg}: ${Math.round(G.qs.dur / 60)} minutes, the whole field on track${G.qs.cut ? `, top ${G.qs.cut} go through` : ""}` : G.max === 1 ? "One flying lap: make it count" : `${G.max} flying laps, best counts`;
     centerCard(`<div class="pt-title">${U.esc(opts.title || (race ? "Race" : mode === "practice" ? "Practice" : "Qualifying"))}</div>
       <div class="pt-meta">${U.esc(opts.driverName || "")} · ${tr.real ? "real layout" : "made-up layout"} · ${what} · ${GP.DIFF[diff].n}${opts.wet ? " · 🌧 Wet" : ""}</div>
       <div class="pt-keys"><span><kbd>W</kbd> throttle</span><span><kbd>S</kbd> brake</span><span><kbd>A</kbd><kbd>D</kbd> steer</span><span><kbd>E</kbd> Straight Line Mode</span>${race ? `<span><kbd>Shift</kbd> Overtake</span><span><kbd>P</kbd> box · <kbd>T</kbd> tyre</span><span><kbd>L</kbd> pit limiter</span>` : ""}<span><kbd>Esc</kbd> pause</span><span><kbd>Q</kbd> radio</span><span><kbd>F</kbd> flashback</span><span><kbd>B</kbd> look back</span><span><kbd>Tab</kbd> car data</span><span><kbd>C</kbd> camera</span><span><kbd>R</kbd> reset</span></div>
@@ -2370,7 +2455,7 @@
       if (!G) return;
       const cv = document.getElementById("drv"); if (!cv) { stop(); return; }
       let dt = Math.min(.05, (now - last) / 1000); last = now;
-      pollPad(G); if (!G.paused) { tick(G, dt); if (G) rpRecord(G); }
+      pollPad(G); if (!G.paused) { tick(G, dt); if (G) rpRecord(G); for (let f = 1; G && f < (G.ff || 1) && G.phase !== "done"; f++) tick(G, dt); }
       if (G.view === "3d") {
         if (!G.V) { const c3 = document.getElementById("drv3"); G.V = (GP.Real && GP.Real.on() && build3DReal(G, c3)) || build3D(G, c3); if (!G.V) { G.view = "2d"; G.cam = "top"; syncView(); } }
         if (G.opts.broadcast && G.mode === "race" && G.V && G.V.P && !G.tv) setTimeout(() => { if (G && !G.tv) tvStart(G); }, 600);
@@ -2394,6 +2479,7 @@
     centerCard(""); const pc = document.getElementById("ptCenter"); if (pc) pc.classList.remove("intro");
     if (G.mode === "race" && G.opts.formation && !G.p2) formStart(G);
     else if (G.mode === "race") { G.phase = "lights"; G.lightT = 0; G.goAt = 5 + .2 + Math.random() * 1.2; }
+    else if (G.qs) { G.phase = "run"; qsGarage(G); }
     else { G.phase = "count"; G.countT = 0; }
   }
   // ---------- formation lap, the modern way ----------
@@ -2547,6 +2633,9 @@
         if (!G.pitManualOn && !G.car.pit && G.boxReq && sb < ent && G.car.s >= ent && G.car.s - sb < 50) {
           if (G.laps - (Math.floor(G.car.dist / G.tr.len) + 1) >= 1) pitEnter(G, G.car, true); else { G.boxReq = false; radio(G, "Last lap, we stay out."); }
         }
+        // the pit entry is always open: turn in across the line and the team is ready (P just tells them early and picks the tyres)
+        if (!G.pitManualOn && !G.car.pit && !G.bot && G.phase === "run") { const sp = pitSpOf(G.tr, G.car.s);
+          if (sp != null && sp > 6 && sp < 90 && G.car.lane < -(HW - .6) && G.laps - (Math.floor(G.car.dist / G.tr.len) + 1) >= 1) { if (!G.boxReq) radio(G, `Box, box. ${TY[G.next].n}s, we're ready for you.`, 3); pitEnter(G, G.car, true); } }
         if (G.p2) { if (G.myFin == null && G.car.dist >= G.laps * G.tr.len && G.phase === "run") { G.myFin = G.raceT; G.bot = .55; flash(G, "CHEQUERED FLAG", "go", 2); }
           const f1 = G.myFin, f2 = G.p2.fin; if (G.phase === "run" && ((f1 != null && f2 != null) || (f1 != null && G.raceT - f1 > 45) || (f2 != null && G.raceT - f2 > 45))) { endRace(); return; } }
         else if (G.car.dist >= G.laps * G.tr.len && G.phase === "run") { G.myFin = G.raceT; endRace(); return; }
@@ -2555,6 +2644,7 @@
       } else {
         if (G.pitManualOn && !G.car.pit) manualPit(G, h);
         if (!G.terminal && G.phase === "run" && (terminal(G.dmg) || G.bigCrash)) { G.terminal = true; pauseMenu("Terminal damage", "That's the end of this run. Go back to the pits for a new car, restart, or limp on."); return; }
+        if (G.qs) { qsTick(G, h, before); if (!G || G.phase === "done") return; }
         quali(G, h, before);
       }
       // stopped against a barrier or out in the run-off: suggest a reset
@@ -2599,9 +2689,116 @@
     } else if (G.lapOn) flash(G, "Lap not counted: you missed part of the track", "bad", 3);
     if (G.lapDirty) G.lapDirty = false;
     if (G.lapsDone.length >= G.max) { G.phase = "done"; endQuali(); return; }
-    if (G.car.pit || G.inPL) { G.lapOn = false; return; } // crossing the line in the pit lane: the out lap starts when you're on track
+    if (G.car.pit || G.inPL) { G.lapOn = false; return; }
+    if (G.qs && G.qs.flag) { G.lapOn = false; G.qs.myDone = true; flash(G, "Chequered flag: bring it back to the pits", "", 3); return; } // crossing the line in the pit lane: the out lap starts when you're on track
     G.lapOn = true; G.lapT = 0; G.cp = [0, 0]; G.splits = []; G.rec = []; if (G.ghost) G.ghost.i = 0;
   }
+  // ---------- live qualifying: Q1 / Q2 / Q3 with a session clock, the whole field on track ----------
+  // Every car is in its garage when the clock starts. Each goes out for a couple of runs (out lap, one or two flying
+  // laps, in lap, back to the garage), so the track is busy early on and again at the end, like the real thing. You
+  // choose when to go out; the timing tower shows who's through and who's in the drop zone.
+  function qsSetup(G, opts, zones) {
+    const tr = G.tr, L = opts.live, meG = opts.grid.find(g => g.mine) || opts.grid[0], neutral = opts.neutral || 1.15, profCache = {};
+    G.qs = { seg: L.seg || 1, dur: (L.mins || 6) * 60, el: 0, flag: false, cut: L.cut || 0, n: opts.grid.length, res: null };
+    G.max = Infinity; G.laps = 99999;
+    const dur = G.qs.dur, teamN = {}; teamN[meG.ti || 0] = 1;
+    G.ai = opts.grid.map((g, i) => {
+      if (g.mine) return null;
+      const key = JSON.stringify(g.car || {}), mm = carModel(g.car || {}, opts.year); if (opts.wet) { mm.grip *= .8; mm.vmax *= .93; }
+      const pr = profCache[key] || (profCache[key] = bestLap(tr, mm, zones));
+      const target = G.opt * neutral * (g.pace && meG.pace ? g.pace / meG.pace : 1) * (1 + U.gauss() * .002), k = pr.T / target;
+      const bi = g.ti || 0, sp0 = boxSp(bi), s0 = pitS(tr, sp0), mate = teamN[bi] = (teamN[bi] || 0) + 1;
+      // the first run: most go out in the first third, teammates a little apart (they share a garage)
+      const wait = 6 + Math.random() * dur * .3 + (mate > 1 ? 25 + Math.random() * 20 : 0);
+      const a = { d: g.d, ab: g.ab, name: g.name, col: g.col, prof: pr, k, k0: k, lane: 0, laneT: 0, passT: 0, ph: Math.random() * 6, v: 0, dist: s0 > tr.len / 2 ? s0 - tr.len : s0, x: 0, y: 0, h: 0, fin: null,
+        ty: { c: "S", w: 0 }, stops: 0, ot: -9, boxI: bi, team: (g.look && g.look.name) || g.team || "", mate,
+        qBest: null, fly: false, runLeft: Math.random() < .3 ? 2 : 1, runs: 0, hide: true, lapIdx: null };
+      a.pit = { sp: sp0, v: 0, v0: 0, ph: "stop", t: wait, stop: wait, hold: 0, box: sp0, lane0: 0, slope0: 0, garage: true, gOff: mate > 1 ? 3.3 : -3.3 }; a.hide = false;
+      return a;
+    }).filter(Boolean);
+  }
+  const qsFmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = Math.floor(t % 60); return m + ":" + (s < 10 ? "0" : "") + s; };
+  function qsTick(G, h, before) {
+    const Q = G.qs, tr = G.tr, ent = tr.len - PIT.inLen; if (G.phase !== "run") return;
+    Q.el += h; const left = Q.dur - Q.el;
+    if (left <= 0 && !Q.flag) { Q.flag = true; flash(G, "🏁 CHEQUERED FLAG", "go", 3); radio(G, G.lapOn ? "Chequered flag's out. You're on it, finish this lap!" : "That's the flag. Session's over for us.", 4); if (!G.lapOn) Q.myDone = true; }
+    const lapT = G.opt * 1.1;
+    G.ai.forEach(a => {
+      const before = a.dist;
+      // pace: flat out on a flying lap, a cooler out lap and in lap
+      a.k = a.k0 * (a.fly ? 1 : .87);
+      // on a slow lap, move off the racing line for anyone behind on a flying lap
+      if (!a.fly && !a.pit) {
+        const flier = G.all.find(o => o !== a && !o.pit && (o === G.car ? G.lapOn : o.fly) && a.dist - o.dist > 0 && a.dist - o.dist < 220);
+        if (flier) { const rlN = rlAt(tr, a.dist), absT = (rlN > 0 ? -1 : 1) * (HW - 2.2); a.laneT = absT - (a.rlk || 0) * rlN; a.passT = 1.2; }
+      }
+      aiStep(G, a, h);
+      const sb = ((before % tr.len) + tr.len) % tr.len, sa = ((a.dist % tr.len) + tr.len) % tr.len;
+      // into the pits after the run
+      if (!a.pit && a.boxNow && sb < ent && sa >= ent) {
+        a.boxNow = false; pitEnter(G, a, false); a.pit.garage = true; a.pit.gOff = a.mate > 1 ? 3.3 : -3.3; a.runs++;
+        // the next run: timed to get a flying lap in before the flag
+        const t2 = a.runLeft > 0 || Q.flag ? 1e9 : Math.max(20, Q.dur - Q.el - lapT * (2.4 + Math.random() * .5) - (a.mate > 1 ? 18 : 0));
+        a.pit.stop = a.runs >= 2 || Q.flag ? 1e9 : t2; a.runLeft = Math.random() < .3 ? 2 : 1;
+      }
+      // the line: the out lap ends and the flying lap begins; a flying lap ends with a time
+      const lap = Math.floor(a.dist / tr.len);
+      if (a.lapIdx == null) a.lapIdx = lap;
+      if (lap > a.lapIdx) {
+        a.lapIdx = lap;
+        if (a.fly) { const t = Q.el - a.flyT; a.fly = false; if (!a.qBest || t < a.qBest) a.qBest = t; a.runLeft--; if (a.runLeft <= 0 || Q.flag) a.boxNow = true; }
+        if (!a.pit && !a.boxNow && !Q.flag) { a.fly = true; a.flyT = Q.el; }
+      }
+    });
+    contacts(G);
+    // you: into the garage from the pit entry (it's always open)
+    if (!G.car.pit && !G.bot) { const sp = pitSpOf(tr, G.car.s); if (sp != null && sp > 6 && sp < 90 && G.car.lane < -(HW - .6)) { G.lapOn = false; pitEnter(G, G.car, true); Object.assign(G.car.pit, { garage: true, stop: 1e9, gOff: -3.3 }); radio(G, "Box, box. Bring it into the garage.", 2.5); } }
+    // the end: when you're done (in the garage, or your last lap's over) and nobody else is on a flying lap
+    if (Q.flag && (Q.myDone || (G.car.pit && G.car.pit.garage)) && !G.lapOn) {
+      Q.waitT = (Q.waitT || 0) + h;
+      // (the others finish the laps they started before the flag: fast-forwarded)
+      if (!G.ai.some(a => a.fly) || Q.waitT > 160) { qsEnd(G); return; }
+      if (!G.ff || G.ff < 10) { G.ff = 10; G.garCard = true; centerCard(`<div class="pt-meta">🏁 Waiting for the last flying laps…</div>`); }
+    }
+    // the timing tower (four times a second)
+    if (G.clock - (Q.drawT || -1) > .25) { Q.drawT = G.clock; qsDraw(G); }
+  }
+  function qsOrder(G) {
+    const me = (G.opts.grid || []).find(g => g.mine) || {};
+    const rows = G.ai.map(a => ({ d: a.d, ab: a.ab, name: a.name, col: a.col, t: a.qBest, st: a.pit ? (a.pit.garage && a.pit.ph === "stop" ? "GAR" : "PIT") : a.fly ? "FLY" : a.boxNow ? "IN" : "OUT" }))
+      .concat([{ d: me.d, ab: me.ab || "YOU", name: G.opts.driverName || "You", col: G.col, t: G.best, mine: true, st: G.car.pit ? (G.car.pit.garage && G.car.pit.ph === "stop" ? "GAR" : "PIT") : G.lapOn ? "FLY" : "OUT" }]);
+    return rows.sort((x, y) => (x.t || 1e9) - (y.t || 1e9));
+  }
+  function qsDraw(G) {
+    const Q = G.qs, w = document.getElementById("ptw"); if (!w) return;
+    let el = document.getElementById("ptQs"); if (!el) { el = document.createElement("div"); el.id = "ptQs"; el.className = "pt-qs"; w.appendChild(el); w.classList.add("qsmode"); }
+    const R = qsOrder(G), top = R[0] && R[0].t;
+    const html = `<div class="qs-h"><b>Q${Q.seg}</b><span class="${Q.dur - Q.el < 60 ? "hot" : ""}">${Q.flag ? "🏁" : qsFmt(Q.dur - Q.el)}</span>${G.ff > 1 ? `<i>⏩ ${G.ff}×</i>` : ""}</div>` +
+      R.map((r, i) => `${Q.cut && i === Q.cut ? `<div class="qs-cut">DROP ZONE</div>` : ""}<div class="qs-r ${r.mine ? "me" : ""} ${Q.cut && i >= Q.cut ? "out" : ""}"><em>${i + 1}</em><i style="background:${r.col}"></i><b>${U.esc(r.ab || "")}</b><u>${r.t ? (i === 0 ? fmt(r.t) : "+" + (r.t - top).toFixed(3)) : "—"}</u><s class="st-${r.st}">${r.st}</s></div>`).join("");
+    if (el._h !== html) { el._h = html; el.innerHTML = html; }
+  }
+  function qsGarage(G) {
+    const Q = G.qs; G.garPanel = true; G.garCard = true; G.ff = 1;
+    const R = qsOrder(G), my = R.findIndex(r => r.mine), cutOk = !Q.cut || (my >= 0 && my < Q.cut && G.best);
+    centerCard(`<div class="pt-title">Q${Q.seg} · ${Q.flag ? "Session over" : qsFmt(Q.dur - Q.el) + " left"}</div>
+      <div class="pt-meta">${G.best ? `Your best ${fmt(G.best)} · P${my + 1}${Q.cut ? (cutOk ? " · through for now" : " · in the drop zone") : ""}` : "No time yet. Go out, do an out lap to warm the tyres, then push."}</div>
+      <div class="row" style="gap:10px;justify-content:center;flex-wrap:wrap">${Q.flag ? "" : `<button class="pt-go" data-a="trk:qsgo">Go out on new softs</button><button class="pt-go ghost" data-a="trk:qsff">⏩ Wait (fast-forward)</button>`}<button class="pt-go ghost" data-a="trk:qsend">${Q.flag ? "See the results" : "Done for this session"}</button></div>`);
+  }
+  function qsEnd(G) {
+    const Q = G.qs; if (G.phase === "done") return; G.phase = "done"; G.endShown = true; G.ff = 1; G.garCard = false;
+    // anyone still on a flying lap: their lap at their usual pace
+    G.ai.forEach(a => { if (a.fly) { const t = a.prof.T / a.k0 * (1 + Math.abs(U.gauss()) * .004); if (!a.qBest || t < a.qBest) a.qBest = t; a.fly = false; } });
+    const R = qsOrder(G); Q.res = {}; R.forEach(r => { if (r.d) Q.res[r.d] = r.t || null; });
+    const my = R.findIndex(r => r.mine), through = Q.cut ? my < Q.cut && G.best : true;
+    radio(G, !G.best ? "No time set. We'll talk about that." : Q.cut ? (through ? `P${my + 1}, we're through to Q${Q.seg + 1}!` : `P${my + 1}. We're out, sorry mate.`) : my === 0 ? "POLE POSITION! Unbelievable!" : `P${my + 1} on the grid.`, 6);
+    centerCard(`<div class="pt-title">Q${Q.seg} · ${G.best ? "P" + (my + 1) : "No time"}</div><div class="pt-meta">${Q.cut ? (through ? `Through to Q${Q.seg + 1}` : `Knocked out in Q${Q.seg}`) : G.best ? (my === 0 ? "Pole position!" : "Grid position set") : ""}</div>
+      <div class="pt-res qs-res">${R.map((r, i) => `${Q.cut && i === Q.cut ? `<div class="qs-cut">KNOCKED OUT</div>` : ""}<div class="${r.mine ? "me" : ""}"><b>${i + 1}</b><i style="background:${r.col}"></i><span>${U.esc(r.mine ? "YOU" : r.name || r.ab)}</span><u>${r.t ? (i === 0 ? fmt(r.t) : "+" + (r.t - R[0].t).toFixed(3)) : "no time"}</u></div>`).join("")}</div>
+      <div class="row" style="gap:10px;justify-content:center"><button class="pt-go" data-a="trk:done">Continue</button></div>`);
+  }
+  GP.on("trk:qsgo", () => { if (!G || !G.qs) return; const P = G.car.pit; if (P && P.garage) { P.t = 0; P.stop = 0; } G.ff = 1; G.garCard = false; centerCard(""); G.garPanel = true; if (G.paused) resume(); });
+  GP.on("trk:qsff", () => { if (!G || !G.qs) return; G.ff = 8; G.garCard = true; centerCard(`<div class="pt-meta">⏩ Fast-forwarding… the others are out on track</div><div class="row" style="gap:10px;justify-content:center"><button class="pt-go" data-a="trk:qsgo">Go out now</button><button class="pt-go ghost" data-a="trk:qsstop">Stop waiting</button></div>`); });
+  GP.on("trk:qsstop", () => { if (!G || !G.qs) return; G.ff = 1; qsGarage(G); });
+  GP.on("trk:qsend", () => { if (!G || !G.qs) return; G.qs.myDone = true; G.lapOn = false; if (G.qs.flag) { qsEnd(G); return; } G.qs.dur = G.qs.el + .01; G.ff = 12; G.garCard = true; centerCard(`<div class="pt-meta">⏩ Running the rest of the session…</div>`); });
   // test driver: aims a little way up the track and drives to the ideal speed
   function botKeys(G) {
     const c = G.car, tr = G.tr, look = Math.max(12, c.v * .6); let tp = tr.pts[(c.idx + Math.max(3, Math.round(look / (tr.len / tr.n)))) % tr.n];
@@ -2657,7 +2854,7 @@
     if (G.p2) hudSplit(G);
     const c = G.car, race = G.mode === "race";
     $("ptTimer").textContent = race ? fmt(G.raceT) : G.lapOn ? fmt(G.lapT) : G.phase === "run" ? "OUT LAP" : "0.000";
-    $("ptSub").textContent = race ? `LAP ${Math.max(1, Math.min(G.laps, Math.floor(c.dist / G.tr.len) + 1))} / ${G.laps}${G.pen ? ` · +${G.pen}s PEN` : ""}${G.tl ? ` · TRACK LIMITS ${G.tl}/3` : ""}` : `BEST ${fmt(G.best)} · LAP ${G.mode === "practice" ? G.lapsDone.length + (G.lapOn ? 1 : 0) : Math.min(G.lapsDone.length + (G.lapOn ? 1 : 0), G.max) + "/" + G.max}`;
+    $("ptSub").textContent = race ? `LAP ${Math.max(1, Math.min(G.laps, Math.floor(c.dist / G.tr.len) + 1))} / ${G.laps}${G.pen ? ` · +${G.pen}s PEN` : ""}${G.tl ? ` · TRACK LIMITS ${G.tl}/3` : ""}` : `BEST ${fmt(G.best)} · LAP ${G.mode === "practice" || G.qs ? G.lapsDone.length + (G.lapOn ? 1 : 0) : Math.min(G.lapsDone.length + (G.lapOn ? 1 : 0), G.max) + "/" + G.max}`;
     const se = $("ptSecs"); if (se && (!G.secHud || G.clock - G.secHud > .1)) { G.secHud = G.clock; se.innerHTML = secHtml(G); }
     const gpx = $("ptGaps"); if (gpx) { const S = G.splitGap; if (S && G.clock < S.until) { if (gpx.hidden || gpx.dataset.k !== S.until + "") { gpx.hidden = false; gpx.dataset.k = S.until + "";
         gpx.innerHTML = `<span class="sg-h">S${S.k + 1}</span>${S.ah ? `<div class="sg-a"><b>${U.esc(S.ah.ab)}</b><em>+${S.ah.t.toFixed(1)}</em></div>` : `<div class="sg-a lead"><b>LEADING</b></div>`}${S.bh ? `<div class="sg-b"><b>${U.esc(S.bh.ab)}</b><em>−${S.bh.t.toFixed(1)}</em></div>` : ""}`; } } else gpx.hidden = true; }
@@ -2674,12 +2871,12 @@
     [...$("ptRevs").children].forEach((el, i) => el.className = shift ? "b" : i < lit ? (i < 5 ? "g" : i < 10 ? "r" : "b") : "");
     $("ptSpd").textContent = Math.round(c.v * (G.cfg.units === "mph" ? 2.237 : 3.6)); $("ptGear").textContent = c.pit ? "P" : c.rev ? "R" : g.shown;
     $("ptBat").style.width = Math.round(G.bat * 100) + "%"; $("ptBat").className = G.boost ? "on" : "";
-    const ae = $("ptAero"), zone = G.tr.zones[c.idx] && !(G.sc && G.clock >= G.sc.t0); ae.textContent = c.pit || G.limiter ? "PIT LIMITER" : G.inPL ? "LIMITER: PRESS L" : G.noAero ? "" : G.slm ? (G.drs ? "DRS OPEN" : "STRAIGHT MODE") : zone ? (G.drs ? "DRS ZONE" : "SLM AVAILABLE") : (G.drs ? "DRS" : "CORNER MODE"); ae.style.display = ae.textContent ? "" : "none"; ae.className = "pill " + (c.pit || G.limiter ? "lim" : G.inPL ? "lim warn" : G.slm ? "on" : zone ? "av" : "");
+    const ae = $("ptAero"), zone = G.tr.zones[c.idx] && !(G.sc && G.clock >= G.sc.t0); ae.textContent = c.pit || G.limiter ? "PIT LIMITER" : G.inPL ? "LIMITER: PRESS L" : G.noAero ? "" : G.slm ? (G.drs ? "DRS OPEN" : "STRAIGHT MODE") : zone ? (G.drs ? "DRS ZONE" : "SLM AVAILABLE") : (G.drs ? "DRS" : "CORNER MODE"); ae.style.display = ae.textContent ? "" : "none"; ae.className = "pill " + (c.pit || G.limiter ? "lim" : G.inPL ? "lim warn" : G.slm ? "on" : zone ? "av" : ""); if (!c.pit && !G.limiter && !G.inPL) { if ((c.tow || 0) > .35 && c.v > 50) { ae.textContent += " · TOW"; } else if ((c.dirty || 0) > .4 && c.v > 25 && c.v < G.m.vmax * .8) ae.textContent += " · DIRTY AIR"; }
     const ot = $("ptOT"); if (ot) { const avail = G.otLap === Math.floor(c.dist / G.tr.len); ot.className = "pill " + (G.boost ? "on" : avail ? "av" : ""); ot.textContent = G.boost ? "OVERTAKE ON" : "OVERTAKE"; }
     const ty = $("ptTyre"); if (ty && (!G.tyHud || G.clock - G.tyHud > .4)) { G.tyHud = G.clock; ty.innerHTML = tyreWidget(G.tyre) + (G.boxReq ? `<div class="box">BOX · ${TY[G.next].n.toUpperCase()}</div>` : c.pit ? `<div class="box">${c.pit.ph === "stop" ? "PIT STOP" : "PIT LANE · 80 KM/H"}</div>` : ""); }
     // the pit-stop clock: counts while you're stationary, then holds the time with a verdict
     const pt = $("ptPit"); if (pt) {
-      if (c.pit && c.pit.ph === "stop") { G.pitShow = { t: c.pit.stop - Math.max(0, c.pit.t), until: G.clock + 3, done: c.pit.t <= 0, total: c.pit.stop, rep: c.pit.repair }; }
+      if (c.pit && c.pit.ph === "stop" && !c.pit.garage) { G.pitShow = { t: c.pit.stop - Math.max(0, c.pit.t), until: G.clock + 3, done: c.pit.t <= 0, total: c.pit.stop, rep: c.pit.repair }; }
       else if (G.pitShow && !G.pitShow.done) { G.pitShow.done = true; G.pitShow.t = G.pitShow.total; G.pitShow.until = G.clock + 3; }
       const S = G.pitShow;
       if (S && S.until > G.clock) { const v = S.rep ? "WING CHANGE" : S.t < 2.3 ? "LIGHTNING STOP" : S.t < 2.7 ? "GOOD STOP" : "SLOW STOP"; pt.className = "f1-pit show" + (S.done ? " done" : ""); pt.innerHTML = `<span>${S.done ? v : "STATIONARY"}</span><b>${S.t.toFixed(2)}<small>s</small></b>`; }
@@ -2708,7 +2905,7 @@
     if (G.phase === "count") { Lt.style.display = "none"; centerCard(`<div class="pt-count">${3 - Math.floor(G.countT)}</div>`); }
     else if (["lights", "preform", "prestart", "form"].includes(G.phase) && !(G.V && G.V.real)) { const LS = lampState(G), any = LS.rep.some(Boolean); Lt.style.display = any ? "flex" : "none"; [...Lt.children].forEach((el, i) => el.className = LS.rep[i] === "r" ? "on" : LS.rep[i] === "g" ? "on g" : LS.rep[i] === "b" ? "on b" : ""); }
     else if (G.V && G.V.real && ["lights", "preform", "prestart"].includes(G.phase)) Lt.style.display = "none";
-    else { Lt.style.display = "none"; if (G.phase === "run" && $("ptCenter").style.display !== "none" && !G.endShown && !G.paused) centerCard(""); }
+    else { Lt.style.display = "none"; if (G.phase === "run" && $("ptCenter").style.display !== "none" && !G.endShown && !G.paused && !G.garCard) centerCard(""); }
     // race tower with each car's tyre
     if (race) {
       if (G.clock - (G.towerT || 0) > .25) {
@@ -2757,6 +2954,7 @@
     const g = G; G = null; GP.close();
     if (g.mode === "practice") { g.opts.onDone && g.opts.onDone(save || g.lapsDone.length ? { best: g.best, opt: g.opt, ratio: g.best ? g.best / g.opt : null, laps: g.lapsDone } : null); return; }
     if (!save) { if (g.opts.onDone && !silent) g.opts.onDone(null); return; }
+    if (g.qs) { g.opts.onDone && g.opts.onDone({ live: true, seg: g.qs.seg, times: g.qs.res || {}, best: g.best, opt: g.opt, ratio: g.best ? g.best / g.opt : null, laps: g.lapsDone }); return; }
     if (g.mode === "race") {
       const order = standingsNow(g).map(x => ({ d: x.mine ? g.opts.grid.find(q => q.mine).d : x.mine2 ? g.p2.g.d : x.d, fin: x.fin, best: x.mine ? g.best : x.mine2 ? g.p2.best : x.prof.T / x.k, mine2: !!x.mine2, mine: !!x.mine, stops: x.stops || 0,
         out: x.mine && g.retired ? (g.retired === "Damage" ? "Accident" : "Retired") : x.dnf || null, frac: x.mine ? U.clamp(g.car.dist / (g.laps * g.tr.len), 0, 1) : x.dnf ? U.clamp(x.dist / (g.laps * g.tr.len), 0, 1) : 1 }));
@@ -3325,5 +3523,5 @@
   GP.Track_sayTest = name => { if (NV && NB()) { const v = NV.find(x => x.name === name) || NV[0]; NB().postMessage({ type: "say", text: spoken("Radio check. Gap to Verstappen is 1.4s, push now. Box, box, box.", "eng"), voice: v.id, rate: 1.04, pitch: 1, vol: 1, radio: 1, tag: "test" }); return; } try { speechSynthesis.cancel(); const v = voices().find(x => x.name === name) || voices()[0]; const u = new SpeechSynthesisUtterance(spoken("Radio check. Gap to the car ahead is 1.4s, push now. Box, box, box.", "eng")); if (v) { u.voice = v; u.lang = v.lang; } speechSynthesis.speak(u); } catch (e) {} };
   // a screenshot of the race as it is now (for bug reports); "" when there is no race on screen
   const grab = () => new Promise(res => { if (!G || !G.V) return res(""); G.grabCb = res; setTimeout(() => { if (G && G.grabCb === res) { G.grabCb = null; res(""); } }, 900); });
-  GP.Track = { grab, get, at, drawMap, drive, bestLap, carModel, zonesOf, cfgDefaults: CFG_DEF, _test: { atSmooth, step, newCar, nearest, latMax, fia, incident, telView, state: () => G, tick: (dt) => { if (G) { tick(G, dt); if (G) rpRecord(G); } } } };
+  GP.Track = { grab, get, at, drawMap, drive, bestLap, carModel, zonesOf, cfgDefaults: CFG_DEF, _test: { pitK: () => ({ PIT, PIT_L, PIT_EXIT_LAT, BOX_LAT, GAR_FRONT, HW, pitS, pitLat, BOX0, BOX_GAP }), pitSet, pitFit, atSmooth, step, newCar, nearest, latMax, fia, incident, telView, state: () => G, tick: (dt) => { if (G) { tick(G, dt); if (G) rpRecord(G); } } } };
 })();

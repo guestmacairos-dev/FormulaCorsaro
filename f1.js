@@ -112,13 +112,14 @@
   // ---------- how each team's car looks on track ----------
   // Colour schemes of the current-era cars (no logos or sponsors: just the colours and the team's name in text).
   // UI colours elsewhere stay the brighter "graphics" colours, like the TV graphics do.
+  // each team's colours laid out like its real car (patterns 8-18: colour blocking only, no logos or sponsors)
   const LIVERY = {
-    "mclaren": { col: "#ff8000", acc: "#1b1d22", tri: "#ff8000", pat: 6 }, "ferrari": { col: "#d40012", acc: "#16181b", tri: "#f4f5f7", pat: 7 },
-    "red-bull": { col: "#1a2747", acc: "#d6001c", tri: "#ffc906", pat: 5, fin: "matte" }, "mercedes": { col: "#1f2226", acc: "#c6ccd2", tri: "#00d2be", pat: 4 },
-    "aston-martin": { col: "#00574a", acc: "#0b3d35", tri: "#cddc00", pat: 5 }, "alpine": { col: "#0b4ab8", acc: "#ff7fbf", tri: "#f4f5f7", pat: 4 },
-    "williams": { col: "#0b2b6b", acc: "#00a3e0", tri: "#f4f5f7", pat: 6 }, "racing-bulls": { col: "#f2f3f5", acc: "#1d3fd6", tri: "#e30613", pat: 6 }, "rb": { col: "#f2f3f5", acc: "#1d3fd6", tri: "#e30613", pat: 6 },
-    "haas": { col: "#ededed", acc: "#16181b", tri: "#d40012", pat: 6 }, "audi": { col: "#a3a9af", acc: "#16181b", tri: "#d00e1c", pat: 5 }, "kick-sauber": { col: "#1b1d1f", acc: "#52e252", tri: "#52e252", pat: 4 },
-    "cadillac": { col: "#16181b", acc: "#e8e8e8", tri: "#c9a227", pat: 7 }
+    "mclaren": { col: "#ff7a00", acc: "#1c1e22", tri: "#ff7a00", pat: 108 }, "ferrari": { col: "#d8001a", acc: "#141518", tri: "#f6f7f9", pat: 109 },
+    "red-bull": { col: "#141f3f", acc: "#d6001c", tri: "#ffc906", pat: 110, fin: "matte" }, "mercedes": { col: "#121417", acc: "#c9ced4", tri: "#00d2be", pat: 111 },
+    "aston-martin": { col: "#00594f", acc: "#013a33", tri: "#cedc00", pat: 112 }, "alpine": { col: "#0055c4", acc: "#ff4fb0", tri: "#f4f5f7", pat: 113 },
+    "williams": { col: "#041e57", acc: "#1e8bd6", tri: "#f4f5f7", pat: 114 }, "racing-bulls": { col: "#f4f5f7", acc: "#1636c8", tri: "#e30613", pat: 115 }, "rb": { col: "#f4f5f7", acc: "#1636c8", tri: "#e30613", pat: 115 },
+    "haas": { col: "#f2f2f2", acc: "#18191c", tri: "#d40012", pat: 116 }, "audi": { col: "#9ba1a7", acc: "#17181b", tri: "#e2001a", pat: 117 }, "kick-sauber": { col: "#1b1d1f", acc: "#52e252", tri: "#52e252", pat: 4 },
+    "cadillac": { col: "#111214", acc: "#f0f0f0", tri: "#b8bcc2", pat: 118 }
   };
   GP.LIVERY = LIVERY;
   function carLook(st, t) {
@@ -514,24 +515,82 @@
   const carAvg = t => t && t.car ? (t.car.aero + t.car.power + t.car.chassis) / 3 : 0;
   function countWins(st, did) { return st.cal.filter(r => r.res && r.res.order[0].d === did).length; }
 
-  // ---------- driver career: offers ("silly season") ----------
-  function silly(st) {
-    const me = st.drv[st.me.driver]; if (!me) return;
-    const L = st.cal.length;
-    if (st.round !== Math.round(L * .6)) return;
-    const myT = teamOf(st, me.id), sd = standings(st), myPos = sd.ds.findIndex(x => x.id === me.id) + 1;
-    const form = me.sk + (myPos <= 3 ? 4 : myPos <= 8 ? 2 : 0);
-    const offers = [];
-    st.teams.filter(t => t !== myT).forEach(t => {
-      const weaker = t.d.map(id => st.drv[id]).sort((a, b) => a.sk - b.sk)[0];
-      const pace = carScore(t.car, "x");
-      if (weaker && form > weaker.sk - 1 && Math.random() < .75) offers.push({ team: t.id, years: U.ri(1, 3), sal: Math.round(salaryFor(me.sk) * U.rnd(.9, 1.3) * 10) / 10, pace });
-    });
-    offers.sort((a, b) => b.pace - a.pace);
-    st.offers = offers.slice(0, 3);
-    if (st.offers.length) news(st, `📝 Silly season: ${st.offers.length} team${st.offers.length > 1 ? "s want" : " wants"} to sign you for next year. Check Your career.`);
-    else news(st, "📝 Silly season: no offers yet. Keep beating your teammate.");
+  // ---------- driver career: the contract market ----------
+  // Offers arrive from about a third of the way into the season: teams with a seat coming free (or a driver you're
+  // quicker than) come in with salary, years, your status in the team, win and podium bonuses and sometimes a
+  // performance clause. Each offer has a deadline. You can accept, decline or negotiate (they meet you, meet you
+  // halfway or walk away), and your manager can sound out a team for you. Your own team offers a new deal if your
+  // contract is ending and you've done enough.
+  const ROLE_N = { "1": "Lead driver", "=": "Equal status", "2": "Second driver" };
+  function myValue(st) {
+    const me = st.drv[st.me.driver]; if (!me) return 0;
+    const sd = standings(st), pos = sd.ds.findIndex(x => x.id === me.id) + 1, t = teamOf(st, me.id), mate = t && t.d.find(x => x !== me.id), h = mateH2H(st, me.id, mate);
+    const races = h.r[0] + h.r[1], beat = races ? (h.r[0] + h.q[0]) / (races * 2) : .5;
+    return me.sk + (pos && pos <= 3 ? 4 : pos <= 6 ? 2.5 : pos <= 10 ? 1 : 0) + (beat - .5) * 6 + (me.age <= 23 ? (me.pot - me.sk) * .15 : me.age >= 34 ? -1.5 : 0);
   }
+  const teamRank = (st, t) => st.teams.slice().sort((a, b) => carScore(b.car, "x") - carScore(a.car, "x")).indexOf(t);
+  function makeOffer(st, t, renewal, interest) {
+    const me = st.drv[st.me.driver], val = myValue(st), rank = teamRank(st, t), L = st.cal.length;
+    const mate = renewal ? t.d.map(id => st.drv[id]).find(d => d.id !== me.id) : t.d.map(id => st.drv[id]).sort((a, b) => b.sk - a.sk)[0];
+    const pay = salaryFor(val) * (1.25 - rank * .045) * U.rnd(.88, 1.12) * (.85 + interest * .3);
+    const role = mate && mate.sk >= val + 4 && rank <= 3 ? "2" : !mate || val >= mate.sk + 3 ? "1" : "=";
+    const years = me.age <= 23 ? U.ri(2, 4) : me.age >= 33 ? 1 : U.ri(1, 3);
+    const winB = Math.round(Math.max(.1, pay * .05) * 10) / 10, podB = Math.round(Math.max(.05, pay * .015) * 10) / 10;
+    return { id: Math.random().toString(36).slice(2, 8), team: t.id, renewal: !!renewal, years, sal: Math.round(Math.max(.5, pay) * 10) / 10, role, bonus: { win: winB, pod: podB },
+      clause: interest < .55 && Math.random() < .7, until: Math.min(L - 1, st.round + U.ri(2, 4)), status: "open", rounds: 0, interest: U.clamp(interest, .15, 1), mate: mate && mate.id };
+  }
+  function market(st) {
+    const me = st.drv[st.me.driver]; if (!me || st.moveTo) return;
+    const L = st.cal.length, myT = teamOf(st, me.id); st.offers = st.offers || []; st.me.asked = st.me.asked || {};
+    if (!st.me.st0) st.me.st0 = Object.assign({}, me.st);
+    // deadlines
+    st.offers.forEach(o => { if (o.status === "open" && st.round > o.until) { o.status = "expired"; news(st, `⌛ ${tname(st, o.team)}'s offer has run out.`); } });
+    if (st.round < Math.round(L * .33) || st.round >= L) return;
+    const val = myValue(st), open = st.offers.filter(o => o.status === "open");
+    // your own team: a new deal if your contract ends this year
+    if (myT && me.con && me.con.until <= st.year && !st.renew && !st.offers.some(o => o.renewal && o.status !== "expired") && st.round >= Math.round(L * .4)) {
+      const mate = myT.d.map(id => st.drv[id]).find(d => d.id !== me.id), want = U.clamp(.55 + (val - (mate ? mate.sk : val)) * .06, 0, 1);
+      if (want > .3) { st.offers.push(makeOffer(st, myT, true, want)); news(st, `📝 ${myT.n} want to keep you: they've sent a new contract. Check Contracts.`); }
+      else if (!st.me.warned) { st.me.warned = true; news(st, `⚠️ ${myT.n} haven't offered you a new deal. They're looking at other drivers. Time to impress, or find a new team.`); }
+    }
+    // other teams: a seat coming free, or a driver you're quicker than
+    if (open.length >= 4) return;
+    st.teams.filter(t => t !== myT && !st.offers.some(o => o.team === t.id && (o.status === "open" || o.status === "declined"))).forEach(t => {
+      const ds = t.d.map(id => st.drv[id]), free = ds.find(d => d.con && d.con.until <= st.year), weakest = ds.slice().sort((a, b) => a.sk - b.sk)[0];
+      const target = free || weakest; if (!target) return;
+      const interest = U.clamp((val - target.sk + (free ? 2.5 : 0)) / 10, 0, 1);
+      if (interest > .3 && Math.random() < .12 + interest * .25 && st.offers.filter(o => o.status === "open").length < 4) {
+        const o = makeOffer(st, t, false, interest); st.offers.push(o);
+        news(st, `📝 Offer from ${t.n}: ${o.years} year${o.years > 1 ? "s" : ""}, ${U.money(o.sal)}/yr, ${ROLE_N[o.role].toLowerCase()}. Reply by round ${o.until + 1}.`);
+      }
+    });
+  }
+  // what the team says to your counter-offer
+  function negotiate(st, o, ask) {
+    const val = myValue(st), mate = o.mate && st.drv[o.mate], I = o.interest;
+    const maxSal = o.sal * (1 + .38 * I), salCost = Math.max(0, ask.sal / o.sal - 1) / Math.max(.03, .38 * I);
+    const roleCost = ask.role === o.role ? 0 : ask.role === "1" ? (mate && val >= mate.sk + 2 ? .4 : I > .85 ? .7 : 1.6) : ask.role === "=" && o.role === "2" ? (I > .6 ? .5 : 1.2) : 0;
+    const yearCost = Math.abs(ask.years - o.years) * (Math.abs(ask.years - o.years) > 1 ? .5 : .25);
+    const clauseCost = o.clause && !ask.clause ? (I > .6 ? .25 : .7) : 0;
+    const bonusCost = ask.bonusX > 1 ? (ask.bonusX - 1) * .6 : 0;
+    const cost = salCost + roleCost + yearCost + clauseCost + bonusCost;
+    o.rounds++;
+    if (cost <= 1.05) { Object.assign(o, { sal: Math.round(ask.sal * 10) / 10, years: ask.years, role: ask.role, clause: ask.clause && o.clause, bonus: { win: Math.round(o.bonus.win * ask.bonusX * 10) / 10, pod: Math.round(o.bonus.pod * ask.bonusX * 10) / 10 } }); return { k: "yes", msg: "They've agreed to your terms. It's yours to sign." }; }
+    if (cost > 2.6 || o.rounds >= 3) { o.status = "withdrawn"; return { k: "no", msg: o.rounds >= 3 ? "They've run out of patience and pulled the offer." : "That's too far apart. They've walked away from the table." }; }
+    // halfway: they move on salary (up to their limit) and give the cheap asks
+    o.sal = Math.round(Math.min(maxSal, (o.sal + ask.sal) / 2) * 10) / 10;
+    if (roleCost <= .5) o.role = ask.role; if (yearCost <= .25) o.years = ask.years; if (clauseCost <= .25) o.clause = ask.clause && o.clause;
+    o.interest = Math.max(.15, I - .08); o.until = Math.max(o.until, st.round + 1);
+    return { k: "counter", msg: `They've come back with ${U.money(o.sal)}/yr${o.role !== ask.role ? `, but they won't budge on your status (${ROLE_N[o.role].toLowerCase()})` : ""}. ${3 - o.rounds} round${3 - o.rounds === 1 ? "" : "s"} of talks left.` };
+  }
+  function signOffer(st, o) {
+    st.offers.forEach(x => { if (x !== o && x.status === "open") x.status = "declined"; });
+    o.status = "signed";
+    const terms = { team: o.team, years: o.years, sal: o.sal, role: o.role, bonus: o.bonus, clause: o.clause };
+    if (o.renewal) { const d = st.drv[st.me.driver]; st.renew = terms; d.con = Object.assign({}, d.con, { until: st.year + o.years, sal: o.sal, role: o.role, bonus: o.bonus, clause: o.clause }); news(st, `✍️ You've signed a new ${o.years}-year deal with ${tname(st, o.team)}.`); }
+    else { st.moveTo = terms; news(st, `✍️ You've agreed to join ${tname(st, o.team)} next season: ${o.years} year${o.years > 1 ? "s" : ""}, ${U.money(o.sal)}/yr.`); }
+  }
+  function silly(st) { market(st); }
 
   // ---------- end of season ----------
   function endSeason(st) {
@@ -570,13 +629,24 @@
     // keep the field realistic: car ratings are relative, so re-anchor every winter (top car ~96, a 2-3 second spread to the back)
     normaliseCars(st);
     if (shake) news(st, "📜 New regulations for next season. The pecking order could change.");
+    // your pay for the season: salary plus win and podium bonuses
+    if (st.mode === "driver" && st.drv[st.me.driver]) {
+      const d = st.drv[st.me.driver], c = d.con || {}, s0 = st.me.st0 || { w: 0, pod: 0 }, w = d.st.w - (s0.w || 0), pd = d.st.pod - (s0.pod || 0);
+      const earned = (c.sal || 0) + w * ((c.bonus && c.bonus.win) || 0) + pd * ((c.bonus && c.bonus.pod) || 0);
+      st.me.earn = (st.me.earn || 0) + earned; (st.me.pay = st.me.pay || []).push({ y: st.year, sal: c.sal || 0, w, pd, total: Math.round(earned * 10) / 10, team: c.team });
+      st.me.st0 = Object.assign({}, d.st); st.renew = null; st.me.warned = false; st.me.asked = {};
+    }
     // contracts
     const next = st.year + 1;
     let pool = [];
     st.teams.forEach(t => {
       t.d = t.d.filter(id => {
         const d = st.drv[id];
-        if (st.mode === "driver" && id === st.me.driver) return !st.moveTo; // you move if you signed elsewhere
+        if (st.mode === "driver" && id === st.me.driver) { // you move if you signed elsewhere
+          if (st.moveTo) return false;
+          if (d.con && d.con.until < next && !st.renew) { // no deal done: the team keeps you on a one-year deal, on less money
+            d.con = Object.assign({}, d.con, { until: next, sal: Math.round(Math.max(.5, d.con.sal * .8) * 10) / 10, role: "=", clause: true }); news(st, `✍️ No new deal was done, so ${t.n} keep you on a one-year contract with a performance clause.`); }
+          return true; }
         const announced = ANNOUNCED[next] && !st.fantasy && Object.values(ANNOUNCED[next].teams).some(l => l.some(n => plain(n) === plain(d.n)));
         const retire = !announced && (d.age >= 42 || (d.age >= 38 && Math.random() < .3) || (d.age >= 35 && d.sk < 78 && Math.random() < .25) || (d.sk < 64 && d.age > 30 && Math.random() < .3));
         if (retire) { d.retired = true; news(st, `👋 ${d.n} retires from F1.`); return false; }
@@ -595,7 +665,7 @@
       const nt = team(st, st.moveTo.team);
       const bump = nt.d.map(id => st.drv[id]).sort((a, b) => a.sk - b.sk)[0];
       if (nt.d.length >= 2 && bump) { nt.d = nt.d.filter(x => x !== bump.id); pool.push(bump.id); }
-      nt.d.push(st.me.driver); st.drv[st.me.driver].con = { team: nt.id, until: st.year + st.moveTo.years, sal: st.moveTo.sal };
+      nt.d.push(st.me.driver); st.drv[st.me.driver].con = { team: nt.id, until: st.year + st.moveTo.years, sal: st.moveTo.sal, role: st.moveTo.role, bonus: st.moveTo.bonus, clause: st.moveTo.clause };
       news(st, `✍️ You join ${nt.n} for ${next}.`); st.moveTo = null;
     }
     applyAnnouncedLineups(st, next, pool);
@@ -623,6 +693,7 @@
     { id: "home", label: "Home", ic: "🏠", a: "f1:go" }, { id: "race", label: "Race weekend", ic: "🏁", a: "f1:go" },
     { id: "stand", label: "Standings", ic: "📊", a: "f1:go" }, { id: "cal", label: "Calendar", ic: "🗓️", a: "f1:go" },
     { id: "me", label: st.mode === "team" ? "Your team" : "Your career", ic: st.mode === "team" ? "🔧" : "🪖", a: "f1:go" },
+    ...(st.mode === "driver" ? [{ id: "contract", label: "Contracts", ic: "📝", a: "f1:go" }] : []), { id: "hq", label: "Team HQ", ic: "🏢", a: "f1:hq" }, { id: "house", label: "Your house", ic: "🏡", a: "f1:home3d" },
     { id: "drivers", label: st.mode === "team" ? "Driver market" : "Drivers", ic: "👥", a: "f1:go" },
     { id: "settings", label: "Settings", ic: "⚙️", a: "f1:go" }, "-",
     { id: "teams", label: "Teams & cars", ic: "🏎️", a: "f1:go", more: 1 }, { id: "jr", label: "Juniors (F2/F3)", ic: "🌱", a: "f1:go", more: 1 },
@@ -726,7 +797,8 @@
   }
   function wk(st) {
     const w = st.weekend || (st.weekend = { setup: {}, tyres: {} });
-    w.know = w.know || {}; w.sess = w.sess || {};
+    if (!w.know) { w.know = {}; if (st.simPrep === st.round) myCars(st).forEach(id => { w.know[id] = .45; }); }
+    w.sess = w.sess || {};
     if (!w.list) { w.list = stagesFor(st); w.i = w.grid ? w.list.indexOf("race") : 0; }
     return w;
   }
@@ -766,7 +838,9 @@
   }
   // ----- one-shot qualifying: a single flying lap in each of Q1, Q2 and Q3, and each lap only counts in its own part -----
   const osOK = (st, R) => rules(st).qfmt === "ko" && R.cars.length > 12;
-  const osOn = (st, w, k) => !!(w.qmode && w.qmode[k] === "os");
+  const qmOf = (w, k) => (w.qmode && w.qmode[k]) || "live"; // live sessions are the default, like the real thing
+  const osOn = (st, w, k) => qmOf(w, k) === "os" || qmOf(w, k) === "live";
+  const liveOn = (w, k) => qmOf(w, k) === "live";
   function osState(w, k) { w.os = w.os || {}; return w.os[k] || (w.os[k] = { seg: 1, drove: {}, q: [] }); }
   const osCut = (n, seg) => seg === 1 ? 10 + Math.ceil((n - 10) / 2) : 10;
   function osField(st, w, k) { // who's still in this part
@@ -776,7 +850,10 @@
   }
   function osRunSeg(st, k) {
     const w = wk(st), O = osState(w, k), R = makeRace(st, st.round, { setup: w.setup }), n = R.cars.length, ids = new Set(osField(st, w, k));
-    const res = qualify(st, Object.assign({}, R, { cars: R.cars.filter(c => ids.has(c.d)) }), O.drove[O.seg] || {});
+    const LT = O.live && O.live[O.seg];
+    const res = LT ? (() => { // a session you drove live: everyone's real lap times from the track (no time: the back of the field)
+      const out = R.cars.filter(c => ids.has(c.d)).map(c => ({ d: c.d, t: c.t, time: LT[c.d] || 999 + Math.random(), drove: LT._me === c.d ? 1 : undefined })).sort((a, b) => a.time - b.time);
+      out.forEach((x, i) => { x.pos = i + 1; x.gap = x.time - out[0].time; }); return out; })() : qualify(st, Object.assign({}, R, { cars: R.cars.filter(c => ids.has(c.d)) }), O.drove[O.seg] || {});
     O.q[O.seg - 1] = res.map(x => ({ d: x.d, t: x.t, time: x.time, gap: x.gap, drove: x.drove }));
     const seg = O.seg;
     if (seg < 3) O.seg++;
@@ -802,10 +879,12 @@
     const n = makeRace(st, st.round, { setup: w.setup }).cars.length, cut = O.seg < 3 ? osCut(n, O.seg) : 0;
     const last = O.q[O.seg - 2], lastCut = O.seg > 1 ? osCut(n, O.seg - 1) : 0;
     const table = last ? `<table class="os-t">${last.map((x, i) => (i === lastCut ? `<tr class="seg"><td colspan="4">Knocked out in Q${O.seg - 1}</td></tr>` : "") + ((i < 10 || i >= lastCut - 1 || isMine(st, x.d, x.t)) ? `<tr class="${isMine(st, x.d, x.t) ? "me" : ""}"><td class="pos">${i + 1}</td><td>${chip(team(st, x.t))} <b>${esc(dname(st, x.d))}</b>${x.drove ? ` <span class="tag">🎮 you</span>` : ""}</td><td class="dim">${esc(tname(st, x.t))}</td><td class="r num muted">${i === 0 ? fmtLap(x.time) : "+" + x.gap.toFixed(3)}</td></tr>` : "")).join("")}</table>` : "";
-    return `<div class="os-box"><div class="row" style="gap:8px;align-items:baseline"><h3 style="margin:0">Q${O.seg}</h3><span class="muted">${O.seg < 3 ? `one flying lap each · ${field.length} cars · top ${cut} go through` : `one flying lap each · ${field.length} cars · for pole`}</span></div>
+    return `<div class="os-box"><div class="row" style="gap:8px;align-items:baseline"><h3 style="margin:0">Q${O.seg}</h3><span class="muted">${liveOn(w, k) ? "live session" : "one flying lap each"} · ${field.length} cars · ${O.seg < 3 ? `top ${cut} go through` : "for pole"}</span></div>
       ${last ? `<details open style="margin:8px 0"><summary class="muted">Q${O.seg - 1} result</summary>${table}</details>` : ""}
+      ${liveOn(w, k) ? `<div class="row wrap" style="gap:8px;margin-top:8px;align-items:center"><span class="muted" style="font-size:12px">Session length</span><div class="seg">${[["short", "Short · 6/5/4 min"], ["mid", "Medium · 10/8/6"], ["full", "Real · 18/15/12"]].map(([v, n]) => `<button class="${(w.qlen || "short") === v ? "on" : ""}" data-a="f1:qlen" data-v="${v}">${n}</button>`).join("")}</div></div>
+      <div class="row wrap" style="gap:8px;margin-top:8px">${alive.map(id => `<button class="btn pri" data-a="f1:livedrive" data-d="${id}">🎮 Drive Q${O.seg}: ${esc(dname(st, id))}</button>`).join("")}<button class="btn" data-a="f1:osrun">⏩ Simulate Q${O.seg}</button></div>` : `
       <div class="row wrap" style="gap:8px;margin-top:8px">${alive.map(id => `<button class="btn ${dv[id] ? "" : "pri"}" data-a="f1:osdrive" data-d="${id}">${dv[id] ? "✓ " : "🎮 "}${esc(dname(st, id))}${dv[id] ? ` · ${(dv[id] * 100).toFixed(1)}%` : ""}</button>`).join("")}
-      <button class="btn ${Object.keys(dv).length ? "pri" : ""}" data-a="f1:osrun">${Object.keys(dv).length ? `Run Q${O.seg} ›` : `⏩ Simulate Q${O.seg}`}</button></div></div>`;
+      <button class="btn ${Object.keys(dv).length ? "pri" : ""}" data-a="f1:osrun">${Object.keys(dv).length ? `Run Q${O.seg} ›` : `⏩ Simulate Q${O.seg}`}</button></div>`}</div>`;
   }
   // skip ahead: simulate every session before the one you want
   function skipTo(st, target) {
@@ -844,7 +923,8 @@
       const dv = ((w.qdrove || {})[k]) || {};
       return `<div class="card session"><div class="row"><h2>${STAGE_N[k]}</h2><div class="grow"></div><span class="tag">${rules(st).qfmt === "ko" ? "Q1 · Q2 · Q3" : "One session"}</span></div>
         ${(() => { const R0 = makeRace(st, st.round, { setup: w.setup }), can = osOK(st, R0), os = can && osOn(st, w, k), started = Object.keys(dv).length || (w.os && w.os[k] && w.os[k].q.length) || (w.os && w.os[k] && Object.keys(w.os[k].drove).length);
-          const pick = can && !started ? `<div class="seg" style="margin:4px 0 10px"><button class="${os ? "" : "on"}" data-a="f1:qmode" data-m="best">3 laps, best counts</button><button class="${os ? "on" : ""}" data-a="f1:qmode" data-m="os">One shot: Q1 · Q2 · Q3</button></div>` : "";
+          const pick = can && !started ? `<div class="seg" style="margin:4px 0 10px"><button class="${os ? "" : "on"}" data-a="f1:qmode" data-m="best">3 laps, best counts</button><button class="${os && !liveOn(w, k) ? "on" : ""}" data-a="f1:qmode" data-m="os">One shot: Q1 · Q2 · Q3</button><button class="${liveOn(w, k) ? "on" : ""}" data-a="f1:qmode" data-m="live">Live session: Q1 · Q2 · Q3</button></div>` : "";
+          if (os && liveOn(w, k)) return `<p class="muted">${k === "sq" ? "Sets the grid for Saturday's sprint." : "Sets the grid for the Grand Prix."} Live: the whole field on track with the session clock running. Go out when you like, as many runs as you can fit in, back to the garage between runs. Bottom of the order at the flag is knocked out.</p>${pick}${osCard(st, w, k)}${skip}</div>`;
           if (os) return `<p class="muted">${k === "sq" ? "Sets the grid for Saturday's sprint." : "Sets the grid for the Grand Prix."} One shot: a single flying lap in each part, and only that lap counts. Get knocked out and your grid slot is set.</p>${pick}${osCard(st, w, k)}${skip}</div>`;
           return `<p class="muted">${k === "sq" ? "Sets the grid for Saturday's sprint." : "Sets the grid for the Grand Prix."} Drive up to 3 flying laps yourself (your best lap counts in every part of the knockout), or let the sim do it.</p>${pick}`; })()}
         ${osOK(st, makeRace(st, st.round, { setup: w.setup })) && osOn(st, w, k) ? "" : `<div class="row wrap" style="gap:8px">${mine.map(id => `<button class="btn ${dv[id] ? "" : "pri"}" data-a="f1:qdrive" data-d="${id}">${dv[id] ? "✓ " : "🎮 "}${esc(dname(st, id))}${dv[id] ? ` · ${(dv[id] * 100).toFixed(1)}%` : ""}</button>`).join("")}
@@ -900,6 +980,23 @@
         const alive = myCars(st2).filter(x => osField(st2, w2, k).includes(x));
         if (alive.every(x => O.drove[seg][x])) { const out = osRunSeg(st2, k); osAfter(st2, k, out); } else GP.toast("Lap saved. Drive your other car or run the session");
         save(); render();
+      } });
+  });
+  GP.on("f1:qlen", el => { const st = S(), w = wk(st); w.qlen = el.dataset.v; save(); render(); });
+  GP.on("f1:livedrive", el => {
+    const st = S(), w = wk(st), id = el.dataset.d, r = st.cal[st.round], t = teamOf(st, id) || team(st, st.me.team), k = curStage(w), O = osState(w, k), seg = O.seg;
+    const R = makeRace(st, st.round, { setup: w.setup }), wet = rainingAt(R, 0), ids = osField(st, w, k);
+    const L = { short: [6, 5, 4], mid: [10, 8, 6], full: [18, 15, 12] }[w.qlen || "short"][seg - 1];
+    const grid = ids.map(d => { const c = R.cars.find(x => x.d === d), tm = team(st, c.t), dd = st.drv[d] || {};
+      const lap = pace(R, c, wet, true) + (R.setup[d] === "q" ? -.12 : R.setup[d] === "r" ? .08 : 0) + U.gauss() * (.12 + (100 - (c.cons || 80)) * .002);
+      return { d, ab: dd.ab || dname(st, d).slice(0, 3).toUpperCase(), name: dname(st, d), col: tm.col, car: tm.car, pace: lap, tyre: "S", ti: st.teams.indexOf(tm), num: dd.num, look: carLook(st, tm), mine: d === id }; });
+    GP.Track.drive({ mode: "quali", circuit: r.c, lenKm: r.len, car: t.car, col: t.col, num: (st.drv[id] || {}).num, pat: st.teams.indexOf(t), look: carLook(st, t), boxI: st.teams.indexOf(t), driverName: dname(st, id), title: `${r.gp} GP · ${STAGE_N[k]} · Q${seg}`, wet, diff: st.diff,
+      grid, neutral: neutralOf(st), live: { seg, mins: L, cut: seg < 3 ? osCut(R.cars.length, seg) : 0 },
+      onDone: res => {
+        const st2 = S(), w2 = wk(st2); if (!res || !res.live || curStage(w2) !== k || !w2.os || !w2.os[k] || w2.os[k].seg !== seg) return;
+        const O2 = w2.os[k], times = Object.assign({}, res.times, { _me: id }); times[id] = res.best || null;
+        (O2.live = O2.live || {})[seg] = times;
+        const out = osRunSeg(st2, k); osAfter(st2, k, out); save(); render();
       } });
   });
   GP.on("f1:osrun", () => { const st = S(), w = wk(st), k = curStage(w), out = osRunSeg(st, k); osAfter(st, k, out); save(); render(); });
@@ -1203,7 +1300,7 @@
       <div class="card"><h3>Team</h3>${t ? `${chip(t)} <b>${esc(t.n)}</b><div class="muted">Contract to ${d.con.until} · ${U.money(d.con.sal)}/yr</div>` : "—"}</div>
       <div class="card"><h3>Vs teammate (this year)</h3>${mate ? `<b>${h2h.q[0]}–${h2h.q[1]}</b> qualifying · <b>${h2h.r[0]}–${h2h.r[1]}</b> races<div class="muted">vs ${esc(dname(st, mate))}</div>` : "—"}</div></div>
     <div class="grid2"><div class="card"><h3>Career</h3><div class="row wrap" style="gap:22px">${[["Starts", d.st.st], ["Wins", d.st.w], ["Podiums", d.st.pod], ["Poles", d.st.pole], ["Points", d.st.pts], ["Titles", d.st.t]].map(([n, v]) => `<div class="kpi"><b>${v}</b><span>${n}</span></div>`).join("")}</div></div>
-      <div class="card"><h3>Offers for next season</h3>${st.moveTo ? `<b>Signed:</b> ${esc(tname(st, st.moveTo.team))} from ${st.year + 1}` : st.offers.length ? st.offers.map((o, i) => { const ot = team(st, o.team); return `<div class="row" style="margin:6px 0">${chip(ot)} <b class="grow">${esc(ot.n)}</b><span class="muted">${o.years} yr · ${U.money(o.sal)}/yr</span><button class="btn sm pri" data-a="f1:sign" data-i="${i}">Sign</button></div>`; }).join("") : `<div class="muted">Offers come in around two-thirds of the way through the season.</div>`}</div></div>`;
+      <div class="card"><h3>Offers for next season</h3><button class="btn sm" data-a="f1:go" data-id="contract" style="float:right;margin-top:-30px">📝 Contracts ›</button>${st.moveTo ? `<b>Signed:</b> ${esc(tname(st, st.moveTo.team))} from ${st.year + 1}` : st.offers.length ? st.offers.map((o, i) => { const ot = team(st, o.team); return `<div class="row" style="margin:6px 0">${chip(ot)} <b class="grow">${esc(ot.n)}</b><span class="muted">${o.years} yr · ${U.money(o.sal)}/yr</span><button class="btn sm pri" data-a="f1:sign" data-i="${i}">Sign</button></div>`; }).join("") : `<div class="muted">Offers come in around two-thirds of the way through the season.</div>`}</div></div>`;
   }
   function mateH2H(st, me, mate) {
     const h = { q: [0, 0], r: [0, 0] }; if (!mate) return h;
@@ -1211,7 +1308,124 @@
       if (a.grid < b.grid) h.q[0]++; else h.q[1]++; if (!a.dnf && (b.dnf || a.pos < b.pos)) h.r[0]++; else if (!b.dnf) h.r[1]++; });
     return h;
   }
-  GP.on("f1:sign", el => { const st = S(), o = st.offers[+el.dataset.i]; st.moveTo = o; st.offers = []; news(st, `✍️ You've agreed to join ${tname(st, o.team)} next season.`); save(); render(); });
+  GP.on("f1:sign", el => { const st = S(), o = st.offers[+el.dataset.i]; if (!o) return; GP.close(); if (o.status) signOffer(st, o); else { st.moveTo = o; st.offers = []; news(st, `✍️ You've agreed to join ${tname(st, o.team)} next season.`); } save(); render(); });
+  // ---------- team HQ and your house (walk around: hq.js) ----------
+  function hqTeam(st) { return st.mode === "team" ? team(st, st.me.team) : teamOf(st, st.me.driver) || team(st, st.me.team); }
+  function openHQ(place) {
+    const st = S(); if (!st) return; const t = hqTeam(st); if (!t) { GP.toast("You need a team first"); return; }
+    const L = carLook(st, t), me = st.drv[st.me.driver], won = st.cal.filter(r => r.res && r.res.order[0] && r.res.order[0].t === t.id).length;
+    const titles = (st.history || []).filter(h => h.cons === t.id || h.consId === t.id || (h.cons && h.cons.t === t.id)).length;
+    let prof = null; try { prof = GP.Profile && GP.Profile.get(); } catch (e) { }
+    GP.HQ.open({ place, mode: st.mode, team: { name: tname(st, t.id), col: L.col || t.col, acc: L.accent || "#16181d" }, car: Object.assign({}, L, { num: me && me.num }),
+      me: { shirt: L.col || t.col, helmet: prof && prof.helmet && prof.helmet.c1 }, trophies: me ? { wins: me.st.w, pods: me.st.pod, titles: me.st.t } : {}, teamTrophies: won + titles * 3,
+      onAct: hqAct, onClose: () => render() });
+  }
+  GP.on("f1:hq", () => openHQ("hq"));
+  GP.on("f1:home3d", () => openHQ("home"));
+  const hqBtn = (a, label, extra = "") => `<button class="btn ${extra}" data-a="${a}">${label}</button>`;
+  function hqAct(id) {
+    const st = S(); if (!st) return; const t = hqTeam(st), me = st.drv[st.me.driver], sd = standings(st), L = st.cal.length, r = st.cal[st.round];
+    const D = (h) => GP.HQ.dialog(h + `<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">${hqBtn("hq:dclose", "Done", "pri")}</div>`);
+    if (id === "exit") { GP.HQ.close(); return; }
+    if (id === "home") { openHQ("home"); return; }
+    if (id === "door" || id === "drive") { openHQ("hq"); return; }
+    if (id === "car") { const rank = teamRank(st, t) + 1; D(`<h3>The ${esc(tname(st, t.id))} car</h3><p class="muted">${rank === 1 ? "The quickest car on the grid." : `The ${rank}${["st", "nd", "rd"][rank - 1] || "th"} quickest car on the grid.`}</p><div class="ct-terms"><span>Aero <b>${Math.round(t.car.aero)}</b></span><span>Power <b>${Math.round(t.car.power)}</b></span><span>Chassis <b>${Math.round(t.car.chassis)}</b></span></div>`); return; }
+    if (id === "trophies") { const wins = st.cal.filter(x => x.res && x.res.order[0] && x.res.order[0].t === t.id).length, tp = sd.ts.findIndex(x => x.id === t.id) + 1; D(`<h3>Trophy cabinet</h3><p>${wins ? `${wins} win${wins > 1 ? "s" : ""} this season.` : "No wins yet this season."} ${tp ? `P${tp} in the constructors' championship.` : ""}</p>`); return; }
+    if (id === "tv") { D(`<h3>The season so far</h3>${sd.ds.slice(0, 6).map((x, i) => `<div class="row" style="gap:8px"><b style="width:22px">${i + 1}</b><span class="grow">${esc(dname(st, x.id))}</span><span class="num">${x.pts} pts</span></div>`).join("")}${me ? `<p class="muted" style="margin-top:8px">You: P${sd.ds.findIndex(x => x.id === me.id) + 1}</p>` : ""}`); return; }
+    if (id === "shelf") { D(me ? `<h3>Your trophies</h3><div class="ct-terms"><span><b>${me.st.st}</b> starts</span><span><b>${me.st.w}</b> wins</span><span><b>${me.st.pod}</b> podiums</span><span><b>${me.st.pole}</b> poles</span><span><b>${me.st.t}</b> titles</span></div>` : `<h3>Trophy shelf</h3><p class="muted">Your team's trophies live at the HQ.</p>`); return; }
+    if (id === "bed") { st.me.rested = st.round; save(); D(`<h3>Early night</h3><p>You sleep well. Fresh for ${r ? esc(r.gp) + " GP" : "next season"}.</p>`); return; }
+    if (id === "sim") {
+      if (!r) { D(`<h3>Simulator</h3><p class="muted">The season's over. Come back when the new calendar's out.</p>`); return; }
+      GP.HQ.dialog(`<h3>Simulator: ${esc(r.gp)} GP</h3><p>Do some laps of ${esc(r.gp)} on the sim. ${st.simPrep === st.round ? "You've already prepared for this one." : "You'll start the weekend knowing the track better."}</p><div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">${hqBtn("hq:dclose", "Not now", "ghost")}${hqBtn("f1:hqsim", "🎮 Get in the sim", "pri")}</div>`); return; }
+    if (id === "office") { GP.HQ.close(true); page = st.mode === "team" ? "drivers" : "contract"; GP.close(); render(); return; }
+    if (id === "factory") {
+      if (st.mode === "team") { GP.HQ.close(true); page = "me"; GP.close(); render(); return; }
+      if (st.me.fb === st.round) { D(`<h3>Factory</h3><p class="muted">The engineers are working on what you told them. Come back after the next race.</p>`); return; }
+      GP.HQ.dialog(`<h3>Talk to the engineers</h3><p>What does the car need most?</p><div class="row wrap" style="gap:8px;margin-top:10px">${[["aero", "More downforce in the corners"], ["power", "More speed on the straights"], ["chassis", "A better balance over the bumps"]].map(([k, n]) => hqBtn(`f1:hqfb" data-k="${k}`, n)).join("")}</div>`); return; }
+    if (id === "meeting") { hqMeeting(st); return; }
+  }
+  function hqMeeting(st) {
+    const t = hqTeam(st), sd = standings(st), rank = teamRank(st, t), L = st.cal.length;
+    if (st.mode === "team") {
+      const tp = sd.ts.findIndex(x => x.id === t.id) + 1, goal = Math.max(1, rank + 1);
+      GP.HQ.dialog(`<h3>Board meeting</h3><p>Budget: <b>${U.money(t.budget || 0)}</b>. You're <b>P${tp || "–"}</b> in the constructors' championship, and the board expects about <b>P${goal}</b> with this car.</p><p class="muted">${tp && tp <= goal ? "They're happy. Keep it up." : "They want to see progress. Upgrades and better results."}</p>
+        <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">${hqBtn("hq:dclose", "Done", "ghost")}${hqBtn("f1:hqpage\" data-p=\"me", "Open the team page", "pri")}</div>`); return;
+    }
+    const me = st.drv[st.me.driver], mate = t.d.find(x => x !== me.id), h = mateH2H(st, me.id, mate), pos = sd.ds.findIndex(x => x.id === me.id) + 1;
+    const want = rank <= 2 ? "a podium" : rank <= 5 ? "points, top six if we can" : rank <= 8 ? "points" : "get out of Q1 and beat your teammate";
+    const review = h.r[0] + h.r[1] ? `You're ${h.r[0] >= h.r[1] ? "ahead of" : "behind"} ${esc(dname(st, mate))} ${Math.max(h.r[0], h.r[1])}–${Math.min(h.r[0], h.r[1])} in races and ${h.q[0]}–${h.q[1]} in qualifying.` : "No races yet. Let's see what you've got.";
+    const c = me.con || {}, ending = c.until <= st.year, open = (st.offers || []).find(o => o.renewal && o.status === "open");
+    const deal = st.renew ? "And we're glad you're staying with us." : !ending ? `You're with us until the end of ${c.until}.` : open ? "There's a new contract on your desk. Have a look." : st.round < Math.round(L * .4) ? "Your contract's up at the end of the year. We'll talk after the summer." : "Your contract ends this year.";
+    GP.HQ.dialog(`<h3>Meeting with the team principal</h3><p>${pos ? `You're P${pos} in the championship. ` : ""}${review}</p><p>For the next race we want <b>${want}</b>.</p><p class="muted">${deal}</p>
+      <div class="row wrap" style="justify-content:flex-end;gap:8px;margin-top:12px">${hqBtn("hq:dclose", "Thanks", "ghost")}${ending && !st.renew && !open && !st.moveTo && st.round >= Math.round(L * .4) ? hqBtn("f1:hqask", "Ask for a new contract", "pri") : ""}${open ? hqBtn("f1:hqpage\" data-p=\"contract", "📝 See the offer", "pri") : ""}</div>`);
+  }
+  GP.on("f1:hqpage", el => { GP.HQ.close(true); page = el.dataset.p || "home"; GP.close(); render(); });
+  GP.on("f1:hqask", () => {
+    const st = S(), t = hqTeam(st), me = st.drv[st.me.driver], mate = t.d.map(id => st.drv[id]).find(d => d.id !== me.id), val = myValue(st), want = U.clamp(.55 + (val - (mate ? mate.sk : val)) * .06, 0, 1);
+    if (want > .35 || Math.random() < want) { const o = makeOffer(st, t, true, want); st.offers = st.offers || []; st.offers.push(o); news(st, `📝 ${t.n} have offered you a new contract.`); save();
+      GP.HQ.dialog(`<h3>"Let's do it."</h3><p>The team principal slides a contract across the table.</p>${offerTerms(st, o)}<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">${hqBtn("hq:dclose", "I'll think about it", "ghost")}${hqBtn("f1:hqpage\" data-p=\"contract", "📝 Open Contracts", "pri")}</div>`); }
+    else { st.me.warned = true; save(); GP.HQ.dialog(`<h3>"Not yet."</h3><p>"We need to see more from you first. Beat your teammate and we'll talk."</p><div class="row" style="justify-content:flex-end;margin-top:12px">${hqBtn("hq:dclose", "OK", "pri")}</div>`); }
+  });
+  GP.on("f1:hqfb", el => {
+    const st = S(), t = hqTeam(st), k = el.dataset.k; st.me.fb = st.round;
+    const gain = Math.random() < .55 ? U.rnd(.2, .6) : 0; if (gain) t.car[k] = Math.min(99, t.car[k] + gain); save();
+    GP.HQ.dialog(`<h3>Engineers</h3><p>${gain ? `They've found something. The car's ${k === "aero" ? "aero" : k === "power" ? "top speed" : "balance"} will be a little better from the next race.` : "They've taken notes. Nothing they can change this week, but it'll help later."}</p><div class="row" style="justify-content:flex-end;margin-top:12px">${hqBtn("hq:dclose", "Thanks", "pri")}</div>`);
+  });
+  GP.on("f1:hqsim", () => {
+    const st = S(), r = st.cal[st.round], t = hqTeam(st), me = st.mode === "driver" ? st.me.driver : t.d[0]; GP.HQ.close(true);
+    GP.Track.drive({ mode: "practice", circuit: r.c, lenKm: r.len, car: t.car, col: t.col, num: (st.drv[me] || {}).num, look: carLook(st, t), boxI: st.teams.indexOf(t), driverName: dname(st, me), title: `Simulator · ${r.gp} GP`, diff: st.diff,
+      onDone: res => { const st2 = S(); if (res && res.laps && res.laps.length) { st2.simPrep = st2.round; news(st2, `🎮 Sim work done for ${r.gp}: you'll start the weekend knowing the track better.`); save(); } render(); } });
+  });
+
+  // ---------- the Contracts page ----------
+  const offerTerms = (st, o) => `<div class="ct-terms"><span><b>${o.years}</b> year${o.years > 1 ? "s" : ""}</span><span><b>${U.money(o.sal)}</b>/yr</span><span>${ROLE_N[o.role] || "Equal status"}</span>${o.bonus ? `<span>Win bonus <b>${U.money(o.bonus.win)}</b></span><span>Podium <b>${U.money(o.bonus.pod)}</b></span>` : ""}${o.clause ? `<span class="warn">Performance clause</span>` : ""}</div>`;
+  PAGES.contract = st => {
+    const d = st.drv[st.me.driver]; if (!d) return "";
+    const t = teamOf(st, d.id), c = d.con || {}, val = myValue(st), L = st.cal.length, offers = (st.offers || []).filter(o => o.status);
+    const open = offers.filter(o => o.status === "open"), past = offers.filter(o => o.status !== "open").slice(-6).reverse();
+    const phase = st.round < Math.round(L * .33) ? `The market opens around round ${Math.round(L * .33) + 1}. Teams are watching how you do against your teammate.` : st.round >= L ? "The season's over: deals are done for next year." : "Silly season is on: teams are making offers.";
+    const mgr = st.teams.filter(x => x !== t).map(x => { const ds = x.d.map(id => st.drv[id]), free = ds.find(q => q.con && q.con.until <= st.year), weak = ds.slice().sort((a, b) => a.sk - b.sk)[0], tgt = free || weak, ch = tgt ? U.clamp((val - tgt.sk + (free ? 4 : 0)) / 10, 0, 1) : 0;
+      return { x, free, ch, asked: st.me.asked && st.me.asked[x.id], has: offers.some(o => o.team === x.id && o.status === "open") }; }).sort((a, b) => teamRank(st, a.x) - teamRank(st, b.x));
+    return `<div class="page-h"><h1>📝 Contracts</h1><div class="grow"></div><span class="muted">${esc(phase)}</span></div>
+    <div class="grid3" style="margin-bottom:14px">
+      <div class="card"><h3>Your deal</h3>${t ? `<div class="row" style="gap:8px">${chip(t)} <b>${esc(t.n)}</b></div>${offerTerms(st, { years: Math.max(0, (c.until || st.year) - st.year + 1), sal: c.sal || 0, role: c.role || "=", bonus: c.bonus, clause: c.clause })}<div class="muted" style="margin-top:6px">Runs to the end of ${c.until}${st.renew ? " · renewed ✓" : c.until <= st.year ? " · <b>ends this season</b>" : ""}</div>` : "—"}${st.moveTo ? `<div class="ok" style="margin-top:8px">✍️ Signed for ${st.year + 1}: ${esc(tname(st, st.moveTo.team))}</div>` : ""}</div>
+      <div class="card"><h3>Your market value</h3><div class="row" style="gap:10px">${U.ovr(Math.round(val))}<div><b>${U.money(salaryFor(val))}</b>/yr<div class="muted" style="font-size:12px">what a team would expect to pay you</div></div></div><div class="muted" style="margin-top:8px;font-size:12.5px">Goes up with results, beating your teammate and (while you're young) your potential.</div></div>
+      <div class="card"><h3>Earnings</h3><div class="kpi"><b>${U.money(st.me.earn || 0)}</b><span>career so far</span></div>${(st.me.pay || []).slice(-3).reverse().map(p => `<div class="muted" style="font-size:12.5px">${p.y}: ${U.money(p.total)} (${U.money(p.sal)} salary${p.w ? ` · ${p.w} win${p.w > 1 ? "s" : ""}` : ""}${p.pd ? ` · ${p.pd} podium${p.pd > 1 ? "s" : ""}` : ""})</div>`).join("")}</div>
+    </div>
+    <div class="grid2"><div class="card"><h3>Offers on the table</h3>${open.length ? open.map(o => { const ot = team(st, o.team), i = st.offers.indexOf(o); return `<div class="ct-offer"><div class="row" style="gap:8px">${chip(ot)} <b class="grow">${esc(ot.n)}${o.renewal ? ` <span class="tag">your team</span>` : ""}</b><span class="muted" style="font-size:12px">reply by round ${o.until + 1}</span></div>${offerTerms(st, o)}
+        <div class="row" style="gap:6px;margin-top:8px"><button class="btn sm pri" data-a="f1:sign" data-i="${i}">✍️ Sign</button><button class="btn sm" data-a="f1:neg" data-i="${i}">💬 Negotiate${o.rounds ? ` (${3 - o.rounds} left)` : ""}</button><button class="btn sm ghost" data-a="f1:decline" data-i="${i}">Decline</button><div class="grow"></div><span class="dim" style="font-size:11.5px">How keen: ${"●".repeat(Math.round(o.interest * 5))}${"○".repeat(5 - Math.round(o.interest * 5))}</span></div></div>`; }).join("") : `<div class="muted">No offers right now.</div>`}
+      ${past.length ? `<details style="margin-top:10px"><summary class="muted">Earlier offers</summary>${past.map(o => `<div class="muted" style="font-size:12.5px;margin:3px 0">${esc(tname(st, o.team))}: ${o.status} · ${o.years} yr · ${U.money(o.sal)}/yr</div>`).join("")}</details>` : ""}</div>
+      <div class="card"><h3>Your manager</h3><p class="muted" style="margin-top:-4px">Ask your manager to sound out a team (once each per season). The better your chances, the more likely they come back with an offer.</p>
+        ${mgr.map(m => `<div class="row" style="gap:8px;margin:5px 0">${chip(m.x)} <span class="grow">${esc(m.x.n)} <span class="dim" style="font-size:11.5px">${m.free ? "· seat free next year" : ""}</span></span><span class="dim" style="font-size:11.5px">${m.ch > .6 ? "good chance" : m.ch > .3 ? "maybe" : "long shot"}</span>${m.has ? `<span class="tag">offer in</span>` : m.asked ? `<span class="dim" style="font-size:11.5px">asked</span>` : `<button class="btn sm" data-a="f1:approach" data-t="${m.x.id}" ${st.moveTo || st.round >= L ? "disabled" : ""}>Sound out</button>`}</div>`).join("")}</div></div>`;
+  };
+  GP.on("f1:decline", el => { const st = S(), o = st.offers[+el.dataset.i]; if (!o) return; o.status = "declined"; news(st, `🙅 You turned down ${tname(st, o.team)}.`); save(); render(); });
+  GP.on("f1:approach", el => {
+    const st = S(), t = team(st, el.dataset.t), val = myValue(st); if (!t) return; (st.me.asked = st.me.asked || {})[t.id] = 1;
+    const ds = t.d.map(id => st.drv[id]), free = ds.find(q => q.con && q.con.until <= st.year), weak = ds.slice().sort((a, b) => a.sk - b.sk)[0], tgt = free || weak, ch = tgt ? U.clamp((val - tgt.sk + (free ? 4 : 0)) / 10, 0, 1) : 0;
+    if (Math.random() < ch * .9 + .05) { const o = makeOffer(st, t, false, Math.max(.3, ch)); st.offers.push(o); GP.toast(`${t.n} are interested! Their offer is on the table.`); news(st, `📞 Your manager got ${t.n} talking: they've made an offer.`); }
+    else { GP.toast(`${t.n} said thanks, but not right now.`); news(st, `📞 ${t.n} aren't interested at the moment.`); }
+    save(); render();
+  });
+  GP.on("f1:neg", el => {
+    const st = S(), i = +el.dataset.i, o = st.offers[i]; if (!o) return; const ot = team(st, o.team);
+    GP.modal(`<div class="ct-neg"><h2>💬 Talks with ${esc(ot.n)}</h2><p class="muted">Their offer: ${o.years} yr · ${U.money(o.sal)}/yr · ${ROLE_N[o.role]}${o.clause ? " · performance clause" : ""}. Ask for what you want. Push too hard and they walk away. (${3 - o.rounds} round${3 - o.rounds === 1 ? "" : "s"} of talks left.)</p>
+      <div class="set-row"><div class="grow"><b>Salary</b><span id="negSalV">${U.money(o.sal)}/yr</span></div><input type="range" id="negSal" min="${Math.round(o.sal * 70)}" max="${Math.round(o.sal * 180)}" value="${Math.round(o.sal * 100)}" style="width:220px" oninput="document.getElementById('negSalV').textContent=(this.value/100).toFixed(1).replace(/\.0$/,'')+'M/yr'"></div>
+      <div class="set-row"><div class="grow"><b>Years</b></div><div class="seg" id="negYrs">${[1, 2, 3, 4].map(y => `<button class="${y === o.years ? "on" : ""}" data-a="f1:negpick" data-g="negYrs" data-v="${y}">${y}</button>`).join("")}</div></div>
+      <div class="set-row"><div class="grow"><b>Your status</b></div><div class="seg" id="negRole">${["2", "=", "1"].map(r => `<button class="${r === o.role ? "on" : ""}" data-a="f1:negpick" data-g="negRole" data-v="${r}">${ROLE_N[r]}</button>`).join("")}</div></div>
+      <div class="set-row"><div class="grow"><b>Win and podium bonuses</b><span>${U.money(o.bonus.win)} a win, ${U.money(o.bonus.pod)} a podium</span></div><div class="seg" id="negBon">${[[1, "As offered"], [1.5, "×1.5"], [2, "×2"]].map(([v, n]) => `<button class="${v === 1 ? "on" : ""}" data-a="f1:negpick" data-g="negBon" data-v="${v}">${n}</button>`).join("")}</div></div>
+      ${o.clause ? `<div class="set-row"><div class="grow"><b>Performance clause</b><span>They can let you go mid-contract if you're well behind your teammate</span></div><div class="seg" id="negCl"><button class="on" data-a="f1:negpick" data-g="negCl" data-v="1">Keep it</button><button data-a="f1:negpick" data-g="negCl" data-v="0">Ask to remove</button></div></div>` : ""}
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn ghost" data-a="gp:close">Cancel</button><button class="btn pri" data-a="f1:negsend" data-i="${i}">Send counter-offer</button></div></div>`);
+  });
+  GP.on("f1:negpick", el => { const g = document.getElementById(el.dataset.g); if (!g) return; [...g.children].forEach(b => b.classList.toggle("on", b === el)); });
+  GP.on("f1:negsend", el => {
+    const st = S(), o = st.offers[+el.dataset.i]; if (!o) return;
+    const pick = id => { const g = document.getElementById(id), b = g && g.querySelector(".on"); return b ? b.dataset.v : null; };
+    const ask = { sal: +document.getElementById("negSal").value / 100, years: +(pick("negYrs") || o.years), role: pick("negRole") || o.role, bonusX: +(pick("negBon") || 1), clause: pick("negCl") !== "0" };
+    const r = negotiate(st, o, ask); GP.close();
+    GP.modal(`<h2>${r.k === "yes" ? "✅ Deal" : r.k === "no" ? "❌ Talks over" : "↩️ Counter-offer"}</h2><p>${esc(r.msg)}</p>${r.k !== "no" ? offerTerms(st, o) : ""}<div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px">${r.k === "yes" ? `<button class="btn pri" data-a="f1:sign" data-i="${st.offers.indexOf(o)}">✍️ Sign it</button>` : ""}<button class="btn ${r.k === "yes" ? "ghost" : "pri"}" data-a="gp:close">OK</button></div>`);
+    news(st, r.k === "yes" ? `🤝 ${tname(st, o.team)} accepted your terms.` : r.k === "no" ? `❌ ${tname(st, o.team)} walked away from talks.` : `↩️ ${tname(st, o.team)} came back with a new offer.`);
+    save(); render();
+  });
   GP.on("f1:retire", el => {
     if (!el.dataset.sure) { el.dataset.sure = 1; el.textContent = "Really retire? Click again"; el.classList.add("pri"); return; }
     const st = S(), d = st.drv[st.me.driver];

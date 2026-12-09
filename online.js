@@ -33,7 +33,7 @@
     if (myId && myId !== id) { try { await fb.db.collection("online").doc(myId).delete(); } catch (e) { } } // signed in or out: drop the old entry
     myId = id;
     try {
-      await fb.db.collection("online").doc(id).set({ name: (u ? u.displayName || "Player" : "Guest " + gid.slice(2, 6)).slice(0, 60), signed: !!u, doing: doing(), at: firebase.firestore.FieldValue.serverTimestamp(), since, v: "31" });
+      await fb.db.collection("online").doc(id).set({ name: (u ? u.displayName || "Player" : "Guest " + gid.slice(2, 6)).slice(0, 60), signed: !!u, doing: doing(), at: firebase.firestore.FieldValue.serverTimestamp(), since, v: "33" });
     } catch (e) { console.warn("[online]", e.code || e); }
   }
 
